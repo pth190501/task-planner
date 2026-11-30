@@ -2,7 +2,7 @@
   'use strict';
 
   const STORAGE_KEY = 'taskPlannerV6';
-  const TOKEN_KEY = 'taskPlannerV6.figmaToken';
+  const figmaTokenKey = 'taskPlannerV6.figmaToken';
   const inputKeys = ['project', 'pasted', 'figmaUrl', 'figmaRaw', 'deadline', 'team'];
   const statusLabels = {
     matched: 'Khớp',
@@ -71,7 +71,9 @@
 
   let state = load();
   let saveTimer;
+  let recomputeTimer;
   let toastTimer;
+  let zipPromise;
   let activeFilter = 'all';
   const byId = (id) => document.getElementById(id);
   const toastElement = byId('toast');
@@ -81,10 +83,6 @@
     toastElement.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toastElement.hidden = true; }, 1800);
-  }
-
-  function todo(name) {
-    showToast(name ? `${name}: Chưa làm` : 'Chưa làm');
   }
 
   function persistNow() {
@@ -106,7 +104,7 @@
   }
 
   function hasStepData(step) {
-    if (step === 1) return state.sources.length > 0 || Boolean(state.pasted.trim()) || Boolean(state.figmaRaw.trim());
+    if (step === 1) return state.sources.some((source) => source.status === 'ok') || Boolean(state.pasted.trim());
     if (step === 2) return state.matrix.length > 0;
     return state.tasks.length > 0;
   }
@@ -114,6 +112,7 @@
   function go(step) {
     const next = Number(step);
     if (![1, 2, 3].includes(next)) return;
+    if (next > 1) recomputeNow();
     document.querySelectorAll('[data-panel]').forEach((panel) => {
       panel.hidden = Number(panel.dataset.panel) !== next;
     });
@@ -137,6 +136,13 @@
     if (className) element.className = className;
     parent.append(element);
     return element;
+  }
+
+  function addLabeledControl(parent, control, id, labelText) {
+    control.id = id;
+    const label = appendText(parent, 'label', labelText, 'visually-hidden');
+    label.htmlFor = id;
+    parent.append(control);
   }
 
   function renderFiles() {
@@ -180,8 +186,7 @@
       remove.setAttribute('aria-label', `Xóa ${source.name || 'tài liệu'}`);
       remove.addEventListener('click', () => {
         state.sources = state.sources.filter((itemSource) => itemSource.id !== source.id);
-        render();
-        save();
+        recomputeNow();
       });
       actions.append(remove);
       row.append(actions);
@@ -204,7 +209,8 @@
   function renderMatrix() {
     const body = byId('matrixBody');
     body.replaceChildren();
-    const rows = activeFilter === 'all' ? state.matrix : state.matrix.filter((row) => row.status === activeFilter);
+    const rows = state.matrix.map((row, index) => ({ row, index }))
+      .filter(({ row }) => activeFilter === 'all' || row.status === activeFilter);
     if (!rows.length) {
       const tr = document.createElement('tr');
       const cell = appendText(tr, 'td', state.matrix.length ? 'Không có dòng nào trong trạng thái này.' : 'Chưa có dữ liệu đối chiếu. Hãy thêm tài liệu và danh sách màn ở bước 1.', 'empty-row');
@@ -213,20 +219,65 @@
       renderFilters();
       return;
     }
-    rows.forEach((row) => {
+    const screens = TPFigma.group(state.frames);
+    rows.forEach(({ row, index }) => {
       const requirement = state.reqs.find((req) => req.id === row.reqId);
-      const frame = state.frames.find((item) => item.base === row.frameBase);
+      const frame = screens.find((item) => item.base === row.frameBase);
       const tr = document.createElement('tr');
       const reqCell = document.createElement('td');
       appendText(reqCell, 'strong', requirement ? `${requirement.id} ${requirement.title}` : '—');
       if (requirement && requirement.ref) appendText(reqCell, 'div', requirement.ref, 'muted');
       const frameCell = document.createElement('td');
-      frameCell.textContent = frame ? frame.name : row.frameBase || '—';
+      if (row.reqId !== null) {
+        const select = document.createElement('select');
+        select.className = 'matrix-select';
+        select.setAttribute('aria-label', `Màn Figma cho ${requirement ? requirement.title : row.reqId}`);
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = '— chọn màn —';
+        select.append(empty);
+        if (row.frameBase && !screens.some((screen) => screen.base === row.frameBase)) {
+          const stale = document.createElement('option');
+          stale.value = row.frameBase;
+          stale.textContent = row.frameBase;
+          select.append(stale);
+        }
+        screens.forEach((screen) => {
+          const option = document.createElement('option');
+          option.value = screen.base;
+          option.textContent = screen.base + (screen.states.length ? ' / ' + screen.states.join(', ') : '');
+          select.append(option);
+        });
+        select.value = row.frameBase || '';
+        const selectLabel = `Màn Figma cho ${requirement ? requirement.title : row.reqId}`;
+        addLabeledControl(frameCell, select, `matrix-frame-${index}`, selectLabel);
+        select.addEventListener('change', () => {
+          const current = state.matrix[index];
+          current.frameBase = select.value || null;
+          current.status = select.value ? 'matched' : 'doc-only';
+          current.score = select.value ? 1 : 0;
+          current.by = 'manual';
+          recomputeNow();
+        });
+      } else {
+        frameCell.textContent = frame ? frame.names.join(', ') : row.frameBase || '—';
+      }
       const statusCell = document.createElement('td');
       const status = appendText(statusCell, 'span', statusLabels[row.status] || row.status || '—', 'status-label');
       status.dataset.status = row.status || '';
       const noteCell = document.createElement('td');
-      noteCell.textContent = row.note || '';
+      const note = document.createElement('input');
+      note.className = 'matrix-note';
+      note.type = 'text';
+      note.value = row.note || '';
+      const noteLabel = `Ghi chú cho ${requirement ? requirement.title : row.frameBase || 'màn Figma'}`;
+      addLabeledControl(noteCell, note, `matrix-note-${index}`, noteLabel);
+      note.placeholder = 'Ghi chú';
+      note.addEventListener('change', () => {
+        state.matrix[index].note = note.value;
+        state.matrix[index].by = 'manual';
+        recomputeNow();
+      });
       tr.append(reqCell, frameCell, statusCell, noteCell);
       body.append(tr);
     });
@@ -243,56 +294,289 @@
     state.questions.forEach((question) => appendText(list, 'li', question));
   }
 
+  function todayISO() {
+    const date = new Date();
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }
+
+  function estimateSummary() {
+    return TPEstimate.summary(state.tasks, state.deadline, state.team, todayISO(), state.factors);
+  }
+
+  function taskText(task) {
+    const reqs = state.reqs.filter((req) => (task.reqIds || []).includes(req.id));
+    const sourceText = reqs.map((req) => `${req.title} (${req.ref || 'không rõ nguồn'})\n${req.text || ''}`).join('\n\n');
+    const frames = (task.frameBases || []).map((base) => {
+      const screen = TPFigma.group(state.frames).find((item) => item.base === base);
+      return screen ? `${base}${screen.states.length ? ` — ${screen.states.join(', ')}` : ''}` : base;
+    });
+    return [sourceText, frames.length ? `Màn: ${frames.join(', ')}` : '', `Model/Effort: ${task.model || '—'}/${task.effort || '—'}`, task.note || ''].filter(Boolean).join('\n\n') || 'Chưa có ghi chú.';
+  }
+
+  function updateTaskEstimate(task) {
+    if (task.type === 'pending') {
+      task.days = 0;
+      task.est = { o: 0, m: 0, p: 0 };
+      task.owner = '';
+      task.risk = 'Low';
+      task.model = 'Haiku';
+      task.effort = 'LOW';
+      return;
+    }
+    if (task.type === 'integration') {
+      const config = state.factors || {};
+      const candidate = Number(config.integrationRatio);
+      const ratio = Number.isFinite(candidate) && candidate >= 0 ? candidate : TPEstimate.DEFAULT_FACTORS.integrationRatio;
+      const total = state.tasks.filter((item) => item !== task && item.type !== 'pending').reduce((sum, item) => sum + (Number(item.days) || 0), 0);
+      task.days = Math.max(1, Math.round(total * ratio * 2) / 2);
+      task.est = { o: task.days, m: task.days, p: task.days };
+      task.risk = 'Low';
+      task.model = 'Haiku';
+      task.effort = 'LOW';
+      return;
+    }
+    const linkedText = state.reqs.filter((req) => (task.reqIds || []).includes(req.id)).map((req) => `${req.title}\n${req.text || ''}`).join('\n');
+    const risk = task.type === 'sdk' || task.complexity === 'L' ? 'High'
+      : /(thanh toán|payment|otp|đăng nhập|login|bảo mật|token|tiền)/i.test(linkedText) ? 'Medium' : 'Low';
+    task.risk = risk;
+    const states = TPFigma.group(state.frames).filter((screen) => (task.frameBases || []).includes(screen.base)).reduce((sum, screen) => sum + screen.states.length, 0);
+    task.statesCount = ['screen-new', 'screen-update'].includes(task.type) ? states : 0;
+    const estimate = TPEstimate.estimate(task, state.factors);
+    task.days = estimate.days;
+    task.est = { o: estimate.o, m: estimate.m, p: estimate.p };
+    task.model = risk === 'High' ? 'Opus' : risk === 'Medium' ? 'Sonnet' : 'Haiku';
+    task.effort = risk === 'High' ? 'HIGH' : risk === 'Medium' ? 'MEDIUM' : 'LOW';
+  }
+
+  function renderTaskSummary() {
+    const summary = estimateSummary();
+    const people = TPEstimate.members(state.team).length;
+    const buffer = `${summary.buffer >= 0 ? '+' : ''}${summary.buffer.toLocaleString('vi-VN')}`;
+    const deadline = state.deadline ? `${state.deadline.slice(8, 10)}/${state.deadline.slice(5, 7)}` : '';
+    byId('taskSummary').textContent = state.tasks.length
+      ? `Tổng: ${summary.total.toLocaleString('vi-VN')} ngày công · Buffer ${buffer}${deadline ? ` · Hạn chót ${deadline}: ${summary.verdict} (còn ${summary.workdaysLeft} ngày làm việc, ${people} người)` : ` · ${summary.verdict}`}`
+      : 'Chưa có task để ước lượng.';
+    const owners = Object.entries(summary.byOwner);
+    byId('ownerSummary').textContent = owners.length
+      ? `Theo người: ${owners.map(([name, days]) => `${name} ${days.toLocaleString('vi-VN')} ngày`).join(' · ')}`
+      : 'Chưa có phân công.';
+  }
+
+  function taskDisplayTitle(task) {
+    return (task.title || task.id || 'Task') + (task.locked ? ' · đã sửa tay' : '');
+  }
+
   function renderTasks() {
     const body = byId('taskBody');
     body.replaceChildren();
+    renderTaskSummary();
     if (!state.tasks.length) {
       const row = document.createElement('tr');
       const cell = appendText(row, 'td', 'Chưa có task. Hoàn tất bước đối chiếu trước.', 'empty-row');
       cell.colSpan = 6;
       body.append(row);
-      byId('taskSummary').textContent = 'Chưa có task để ước lượng.';
-      byId('ownerSummary').textContent = 'Chưa có phân công.';
       renderFactors();
       return;
     }
-    const owners = new Map();
-    let total = 0;
+    const members = TPEstimate.members(state.team);
     state.tasks.forEach((task) => {
       const row = document.createElement('tr');
       const titleCell = document.createElement('td');
       const details = document.createElement('details');
-      appendText(details, 'summary', task.title || task.id || 'Task');
-      const description = [task.note, task.model && `Model: ${task.model}`, task.effort && `Effort: ${task.effort}`].filter(Boolean).join('\n');
-      appendText(details, 'p', description || 'Chưa có ghi chú.');
+      const summary = appendText(details, 'summary', taskDisplayTitle(task), 'task-details-summary');
+      const content = document.createElement('div');
+      content.className = 'task-detail-content';
+      const titleInputId = `task-title-${task.id}`;
+      const titleLabel = appendText(content, 'label', `Tên task ${task.id || ''}`);
+      titleLabel.htmlFor = titleInputId;
+      const titleInput = document.createElement('input');
+      titleInput.className = 'task-title-input';
+      titleInput.id = titleInputId;
+      titleInput.type = 'text';
+      titleInput.value = task.title || '';
+      titleInput.setAttribute('aria-label', `Tên task ${task.id || ''}`);
+      titleLabel.append(titleInput);
+      appendText(content, 'p', taskText(task));
+      details.append(content);
+      titleInput.addEventListener('input', () => {
+        task.title = titleInput.value;
+        task.locked = true;
+        summary.textContent = taskDisplayTitle(task);
+        renderStepper();
+        renderTaskSummary();
+        save();
+      });
       titleCell.append(details);
+      const remove = document.createElement('button');
+      remove.className = 'button button-secondary task-delete';
+      remove.type = 'button';
+      remove.textContent = '✕';
+      remove.setAttribute('aria-label', `Xóa task ${task.title || task.id}`);
+      remove.addEventListener('click', () => {
+        state.tasks = state.tasks.filter((item) => item.id !== task.id);
+        renderTasks();
+        renderStepper();
+        save();
+      });
+      titleCell.append(remove);
       row.append(titleCell);
-      appendText(row, 'td', typeLabels[task.type] || task.type || '—');
-      appendText(row, 'td', task.complexity || '—');
-      appendText(row, 'td', task.owner || '—');
-      appendText(row, 'td', Number.isFinite(Number(task.days)) ? Number(task.days).toLocaleString('vi-VN') : '—');
-      const reqIds = Array.isArray(task.reqIds) ? task.reqIds.join(', ') : '';
-      const frameBases = Array.isArray(task.frameBases) ? task.frameBases.join(', ') : '';
-      appendText(row, 'td', [reqIds, frameBases].filter(Boolean).join(' · ') || '—');
+
+      const typeCell = document.createElement('td');
+      const typeSelect = document.createElement('select');
+      typeSelect.className = 'task-edit';
+      const typeLabel = `Loại task ${task.title || task.id}`;
+      Object.entries(typeLabels).forEach(([type, label]) => {
+        const option = document.createElement('option');
+        option.value = type;
+        option.textContent = label;
+        typeSelect.append(option);
+      });
+      typeSelect.value = task.type;
+      typeSelect.addEventListener('change', () => {
+        task.type = typeSelect.value;
+        task.locked = true;
+        if (!task.daysEdited || task.type === 'pending') updateTaskEstimate(task);
+        renderTasks();
+        save();
+      });
+      addLabeledControl(typeCell, typeSelect, `task-type-${task.id}`, typeLabel);
+      row.append(typeCell);
+
+      const complexityCell = document.createElement('td');
+      const complexitySelect = document.createElement('select');
+      complexitySelect.className = 'task-edit';
+      const complexityLabel = `Cỡ task ${task.title || task.id}`;
+      ['S', 'M', 'L'].forEach((complexity) => {
+        const option = document.createElement('option');
+        option.value = complexity;
+        option.textContent = complexity;
+        complexitySelect.append(option);
+      });
+      complexitySelect.value = task.complexity || 'S';
+      complexitySelect.addEventListener('change', () => {
+        task.complexity = complexitySelect.value;
+        task.locked = true;
+        if (!task.daysEdited) updateTaskEstimate(task);
+        renderTasks();
+        save();
+      });
+      addLabeledControl(complexityCell, complexitySelect, `task-complexity-${task.id}`, complexityLabel);
+      row.append(complexityCell);
+
+      const ownerCell = document.createElement('td');
+      const ownerSelect = document.createElement('select');
+      ownerSelect.className = 'task-edit';
+      const ownerLabel = `Người làm task ${task.title || task.id}`;
+      const noOwner = document.createElement('option');
+      noOwner.value = '';
+      noOwner.textContent = '—';
+      ownerSelect.append(noOwner);
+      const ownerNames = members.slice();
+      if (task.owner && !ownerNames.includes(task.owner)) ownerNames.push(task.owner);
+      ownerNames.forEach((owner) => {
+        const option = document.createElement('option');
+        option.value = owner;
+        option.textContent = owner;
+        ownerSelect.append(option);
+      });
+      ownerSelect.value = task.owner || '';
+      ownerSelect.addEventListener('change', () => {
+        task.owner = ownerSelect.value;
+        task.locked = true;
+        summary.textContent = taskDisplayTitle(task);
+        renderTaskSummary();
+        save();
+      });
+      addLabeledControl(ownerCell, ownerSelect, `task-owner-${task.id}`, ownerLabel);
+      row.append(ownerCell);
+
+      const daysCell = document.createElement('td');
+      const daysInput = document.createElement('input');
+      daysInput.className = 'task-edit';
+      daysInput.type = 'number';
+      daysInput.min = '0';
+      daysInput.step = '0.5';
+      daysInput.value = Number(task.days) || 0;
+      const daysLabel = `Ngày công cho ${task.title || task.id}`;
+      daysInput.addEventListener('input', () => {
+        task.days = Number(daysInput.value) || 0;
+        task.daysEdited = true;
+        task.locked = true;
+        summary.textContent = taskDisplayTitle(task);
+        renderTaskSummary();
+        save();
+      });
+      addLabeledControl(daysCell, daysInput, `task-days-${task.id}`, daysLabel);
+      row.append(daysCell);
+
+      const sourcesCell = document.createElement('td');
+      const reqNames = (task.reqIds || []).map((id) => state.reqs.find((req) => req.id === id)).filter(Boolean).map((req) => req.id);
+      const frameBases = Array.isArray(task.frameBases) ? task.frameBases : [];
+      sourcesCell.textContent = reqNames.concat(frameBases).join(' · ') || '—';
+      row.append(sourcesCell);
       body.append(row);
-      const days = Number(task.days) || 0;
-      total += days;
-      if (task.owner) owners.set(task.owner, (owners.get(task.owner) || 0) + days);
     });
-    byId('taskSummary').textContent = `Tổng: ${total.toLocaleString('vi-VN')} ngày công · ${state.tasks.length} task`;
-    byId('ownerSummary').textContent = owners.size ? `Theo người: ${Array.from(owners, ([name, days]) => `${name} ${days.toLocaleString('vi-VN')} ngày`).join(' · ')}` : 'Chưa có phân công.';
     renderFactors();
+  }
+
+  function factorValue(path, fallback) {
+    const current = path.split('.').reduce((object, key) => object && object[key], state.factors || {});
+    return current === undefined || current === '' ? fallback : current;
   }
 
   function renderFactors() {
     const box = byId('factorsBox');
     box.replaceChildren();
-    const entries = Object.entries(state.factors || {});
-    if (!entries.length) {
-      box.textContent = 'Chưa có hệ số estimate.';
-      return;
-    }
-    entries.forEach(([key, value]) => appendText(box, 'p', `${key}: ${value}`));
+    const defaults = TPEstimate.DEFAULT_FACTORS;
+    const addFactor = (parent, labelText, path, fallback) => {
+      const row = document.createElement('div');
+      row.className = 'factor-row';
+      const id = `factor-${path.replace(/[^a-z0-9]+/gi, '-')}`;
+      const label = appendText(row, 'label', labelText);
+      label.htmlFor = id;
+      const input = document.createElement('input');
+      input.id = id;
+      input.type = 'number';
+      input.min = '0';
+      input.step = '0.05';
+      input.value = factorValue(path, fallback);
+      input.dataset.factorPath = path;
+      parent.append(row);
+      row.append(input);
+    };
+    const addGroup = (title) => {
+      const group = document.createElement('fieldset');
+      group.className = 'factor-group';
+      appendText(group, 'legend', title);
+      box.append(group);
+      return group;
+    };
+    const baseGroup = addGroup('Ngày công cơ bản');
+    Object.entries(defaults.base).forEach(([type, sizes]) => {
+      Object.entries(sizes).forEach(([size, amount]) => addFactor(baseGroup, `${type} · ${size}`, `base.${type}.${size}`, amount));
+    });
+    addFactor(addGroup('Hệ số khác'), 'Mỗi trạng thái Figma', 'perState', defaults.perState);
+    const riskGroup = addGroup('Buffer theo rủi ro');
+    Object.entries(defaults.riskBuffer).forEach(([risk, amount]) => addFactor(riskGroup, risk, `riskBuffer.${risk}`, amount));
+    const otherGroup = addGroup('Tích hợp và năng lực');
+    addFactor(otherGroup, 'Tỷ lệ task tích hợp', 'integrationRatio', defaults.integrationRatio);
+    addFactor(otherGroup, 'Ngày công / ngày làm việc', 'focusFactor', defaults.focusFactor);
+    const restore = document.createElement('button');
+    restore.className = 'button button-secondary';
+    restore.type = 'button';
+    restore.textContent = 'Khôi phục mặc định';
+    restore.addEventListener('click', () => {
+      state.factors = JSON.parse(JSON.stringify(defaults));
+      recomputeNow();
+    });
+    box.append(restore);
+    box.querySelectorAll('[data-factor-path]').forEach((input) => input.addEventListener('change', () => {
+      const path = input.dataset.factorPath.split('.');
+      let target = state.factors;
+      path.slice(0, -1).forEach((key) => { target[key] = target[key] || {}; target = target[key]; });
+      target[path[path.length - 1]] = Number(input.value) || 0;
+      recomputeNow();
+    }));
   }
 
   function render() {
@@ -301,6 +585,61 @@
     renderMatrix();
     renderQuestions();
     renderTasks();
+  }
+
+  function setFigmaSummary(message, isError) {
+    const summary = byId('figmaSummary');
+    summary.textContent = message;
+    summary.className = isError ? 'error-text' : 'muted';
+  }
+
+  function parseFrames() {
+    const raw = state.figmaRaw.trim();
+    if (!raw) return [];
+    if (raw.startsWith('{') || raw.startsWith('[')) {
+      try { JSON.parse(raw); } catch (_) { throw new Error('JSON Figma không hợp lệ'); }
+    }
+    const frames = TPFigma.parse(raw);
+    if (!frames.length) throw new Error('Không tìm thấy màn trong dữ liệu Figma');
+    return frames;
+  }
+
+  function recomputeNow() {
+    clearTimeout(recomputeTimer);
+    const oldLocalQuestions = TPCompare.run(state.reqs, TPFigma.group(state.frames), state.matrix).questions;
+    const retainedQuestions = state.questions.filter((question) => !oldLocalQuestions.includes(question));
+    const sources = state.sources.filter((source) => source.status === 'ok' && source.text).map((source) => ({ id: source.id, name: source.name, text: source.text }));
+    if (state.pasted.trim()) sources.push({ id: 'P', name: 'Nội dung dán', text: state.pasted });
+    state.reqs = TPReq.parse(sources);
+
+    let frames = [];
+    let figmaError = '';
+    try { frames = parseFrames(); } catch (error) { figmaError = error.message || 'Không đọc được danh sách Figma'; }
+    state.frames = frames;
+    const screens = TPFigma.group(frames);
+    if (figmaError) setFigmaSummary(figmaError, true);
+    else if (!state.figmaRaw.trim()) setFigmaSummary('Chưa có danh sách màn Figma.', false);
+    else {
+      const stateCount = screens.reduce((count, screen) => count + screen.states.length, 0);
+      setFigmaSummary(`Đã nhận ${frames.length} màn (${screens.length} màn gốc, ${stateCount} trạng thái)`, false);
+    }
+
+    const result = TPCompare.run(state.reqs, screens, state.matrix);
+    const priorRows = state.matrix;
+    state.matrix = result.matrix.map((row) => {
+      if (row.reqId !== null) return row;
+      const previous = priorRows.find((item) => item.reqId === null && item.frameBase === row.frameBase && ['manual', 'ai'].includes(item.by));
+      return previous ? { ...row, score: previous.score ?? row.score, note: previous.note || row.note, by: previous.by } : row;
+    });
+    state.questions = Array.from(new Set([...result.questions, ...retainedQuestions]));
+    state.tasks = TPEstimate.build(state.reqs, screens, state.matrix, state.tasks, state.factors, state.team);
+    render();
+    save();
+  }
+
+  function scheduleRecompute() {
+    clearTimeout(recomputeTimer);
+    recomputeTimer = setTimeout(recomputeNow, 400);
   }
 
   function safeFilename(value) {
@@ -344,8 +683,7 @@
       if (file.size > 30 * 1024 * 1024) {
         source.status = 'error';
         source.warning = 'File quá lớn (>30MB)';
-        render();
-        save();
+        recomputeNow();
         continue;
       }
       try {
@@ -355,8 +693,7 @@
         source.status = 'error';
         source.warning = String(error && error.message || 'Không đọc được file').slice(0, 120);
       }
-      render();
-      save();
+      recomputeNow();
     }
   }
 
@@ -379,8 +716,174 @@
         state[key] = input.value;
         renderStepper();
         save();
+        if (['pasted', 'figmaRaw', 'team', 'deadline'].includes(key)) scheduleRecompute();
       });
     });
+  }
+
+  async function copyText(text) {
+    try {
+      if (!navigator.clipboard) throw new Error('clipboard unavailable');
+      await navigator.clipboard.writeText(text);
+      showToast('Đã sao chép');
+    } catch (_) {
+      const field = document.createElement('textarea');
+      field.className = 'visually-hidden';
+      field.value = text;
+      document.body.append(field);
+      field.select();
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch (_) {}
+      field.remove();
+      showToast(copied ? 'Đã sao chép' : 'Không thể sao chép');
+    }
+  }
+
+  function exportMarkdown() {
+    const slug = safeFilename(state.project);
+    download(slug + '.md', TPExport.markdown(state, estimateSummary(), todayISO()), 'text/markdown;charset=utf-8');
+  }
+
+  function exportJson() {
+    const slug = safeFilename(state.project);
+    download(slug + '.json', JSON.stringify(TPExport.safeState(state), null, 2), 'application/json');
+  }
+
+  function projectSlug() {
+    return TPReq.norm(state.project || 'du an').replace(/\s+/g, '-') || 'du-an';
+  }
+
+  function loadZip() {
+    if (window.JSZip) return Promise.resolve(window.JSZip);
+    if (zipPromise) return zipPromise;
+    zipPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+      script.async = true;
+      script.onload = () => window.JSZip ? resolve(window.JSZip) : reject(new Error('Không tải được JSZip'));
+      script.onerror = () => reject(new Error('Không tải được JSZip'));
+      document.head.append(script);
+    }).catch((error) => {
+      zipPromise = null;
+      throw error;
+    });
+    return zipPromise;
+  }
+
+  async function exportZip(button) {
+    const slug = projectSlug();
+    button.disabled = true;
+    try {
+      const JSZip = await loadZip();
+      const zip = new JSZip();
+      const folder = zip.folder(slug);
+      const files = TPExport.handoffFiles(state, estimateSummary(), todayISO());
+      Object.entries(files).forEach(([name, content]) => folder.file(name, content));
+      const blob = await zip.generateAsync({ type: 'blob' });
+      download(slug + '-handoff.zip', blob, 'application/zip');
+    } catch (_) {
+      showToast('Không thể tạo file Handoff .zip');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function fetchFigma() {
+    const button = byId('figmaFetch');
+    const url = state.figmaUrl.trim();
+    let figmaToken = '';
+    try { figmaToken = localStorage.getItem(figmaTokenKey) || ''; } catch (_) {}
+    if (!figmaToken) figmaToken = byId('figmaToken').value.trim();
+    if (!url || !figmaToken) {
+      setFigmaSummary('Nhập link file Figma và token trước khi tải.', true);
+      return;
+    }
+    const key = TPFigma.fileKey(url);
+    if (!key) {
+      setFigmaSummary('Link file Figma không hợp lệ.', true);
+      return;
+    }
+    button.disabled = true;
+    setFigmaSummary('Đang tải danh sách màn Figma…', false);
+    try {
+      state.figmaRaw = await TPFigma.fetchFile(key, figmaToken);
+      byId('figmaRaw').value = state.figmaRaw;
+      recomputeNow();
+    } catch (error) {
+      const status = String(error && error.message || '').match(/\b(403|404)\b/);
+      const message = status && status[1] === '403' ? 'Token không hợp lệ hoặc không có quyền với file này'
+        : status && status[1] === '404' ? 'Không tìm thấy file'
+          : status ? `Figma trả lỗi ${status[1]}` : 'Không kết nối được Figma';
+      setFigmaSummary(message, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function showAiErrors(errors) {
+    const box = byId('aiErrors');
+    box.replaceChildren();
+    box.hidden = !errors.length;
+    if (!errors.length) return;
+    const list = document.createElement('ul');
+    errors.forEach((error) => appendText(list, 'li', error));
+    box.append(list);
+  }
+
+  function nextTaskId() {
+    return 'T' + (state.tasks.reduce((highest, task) => {
+      const match = String(task.id || '').match(/^T(\d+)$/);
+      return match ? Math.max(highest, Number(match[1])) : highest;
+    }, 0) + 1);
+  }
+
+  function applyAiResult() {
+    const result = TPExport.applyAi(state, byId('aiResult').value);
+    showAiErrors(result.errors);
+    if (result.errors.length && !result.matrix.length && !result.tasksPatch.length && !result.questions.length) return;
+    const screens = TPFigma.group(state.frames);
+    const previousLocalQuestions = TPCompare.run(state.reqs, screens, state.matrix).questions;
+    const retainedQuestions = state.questions.filter((question) => !previousLocalQuestions.includes(question));
+    const manualReqIds = new Set(state.matrix.filter((row) => row.by === 'manual' && row.reqId !== null).map((row) => row.reqId));
+    const aiRows = result.matrix.filter((row) => row.reqId === null || !manualReqIds.has(row.reqId));
+    const aiReqIds = new Set(aiRows.filter((row) => row.reqId !== null).map((row) => row.reqId));
+    const aiFigmaBases = new Set(aiRows.filter((row) => row.reqId === null).map((row) => row.frameBase));
+    state.matrix = state.matrix.filter((row) => {
+      if (row.by === 'manual') return true;
+      if (row.reqId !== null) return !aiReqIds.has(row.reqId);
+      return !aiFigmaBases.has(row.frameBase);
+    }).concat(aiRows);
+    const aiLocalQuestions = TPCompare.run(state.reqs, screens, state.matrix).questions;
+    state.questions = Array.from(new Set(aiLocalQuestions.concat(retainedQuestions, result.questions)));
+    const titles = new Set(state.tasks.filter((task) => task.locked).map((task) => task.title));
+    result.tasksPatch.forEach((patch) => {
+      if (!patch.title || titles.has(patch.title)) return;
+      titles.add(patch.title);
+      state.tasks = state.tasks.filter((task) => task.locked || task.title !== patch.title);
+      const reqIds = patch.reqIds.filter((id) => state.reqs.some((req) => req.id === id));
+      const frameBases = patch.frameBases.filter((base) => state.frames.some((frame) => frame.base === base));
+      const task = { ...patch, id: nextTaskId(), reqIds, frameBases, owner: '', risk: 'Low', locked: true, daysEdited: false };
+      updateTaskEstimate(task);
+      task.locked = true;
+      state.tasks.push(task);
+    });
+    recomputeNow();
+    showAiErrors(result.errors);
+    showToast(result.errors.length ? 'Đã áp dụng phần hợp lệ; xem lỗi bên dưới' : 'Đã áp dụng kết quả AI');
+  }
+
+  function addTask() {
+    const task = {
+      id: nextTaskId(), title: 'Task mới', type: 'logic', complexity: 'S', reqIds: [], frameBases: [],
+      owner: '', days: 0, est: { o: 0, m: 0, p: 0 }, risk: 'Low', model: 'Haiku', effort: 'LOW',
+      note: '', locked: true, daysEdited: false, statesCount: 0
+    };
+    updateTaskEstimate(task);
+    task.locked = true;
+    state.tasks.push(task);
+    renderTasks();
+    renderStepper();
+    save();
   }
 
   function bindEvents() {
@@ -394,7 +897,7 @@
     const dropZone = byId('dropZone');
     const fileInput = byId('fileInput');
     fileInput.addEventListener('change', () => {
-      addFiles(fileInput.files);
+      void addFiles(fileInput.files);
       fileInput.value = '';
     });
     dropZone.addEventListener('dragover', (event) => {
@@ -407,22 +910,25 @@
     dropZone.addEventListener('drop', (event) => {
       event.preventDefault();
       dropZone.classList.remove('is-over');
-      addFiles(event.dataTransfer.files);
+      void addFiles(event.dataTransfer.files);
     });
 
     byId('newProject').addEventListener('click', () => {
       if (!confirm('Xoá dự án hiện tại và bắt đầu mới?')) return;
       state = defaultState();
       activeFilter = 'all';
+      fileInput.value = '';
+      byId('aiResult').value = '';
+      showAiErrors([]);
       syncInputs();
-      render();
+      recomputeNow();
       go(1);
       persistNow();
     });
 
-    byId('exportJson').addEventListener('click', () => {
-      download(`${safeFilename(state.project)}.json`, JSON.stringify(state, null, 2), 'application/json');
-    });
+    byId('exportMd').addEventListener('click', exportMarkdown);
+    byId('exportJson').addEventListener('click', exportJson);
+    byId('exportZip').addEventListener('click', (event) => void exportZip(event.currentTarget));
     byId('importJson').addEventListener('click', () => byId('importFile').click());
     byId('importFile').addEventListener('change', async (event) => {
       const file = event.target.files && event.target.files[0];
@@ -431,8 +937,8 @@
         const imported = JSON.parse(await file.text());
         state = normalizeState(imported);
         syncInputs();
-        render();
-        save();
+        showAiErrors([]);
+        recomputeNow();
       } catch (_) {
         alert('File không phải dữ liệu Task Planner V6');
       } finally {
@@ -441,29 +947,34 @@
     });
 
     const tokenInput = byId('figmaToken');
-    try { tokenInput.value = localStorage.getItem(TOKEN_KEY) || ''; } catch (_) {}
+    try { tokenInput.value = localStorage.getItem(figmaTokenKey) || ''; } catch (_) {}
     tokenInput.addEventListener('input', () => {
-      try { localStorage.setItem(TOKEN_KEY, tokenInput.value); } catch (_) {}
+      try { localStorage.setItem(figmaTokenKey, tokenInput.value); } catch (_) {}
     });
 
-    byId('figmaFetch').addEventListener('click', () => todo('Đọc trực tiếp từ Figma'));
-    byId('exportMd').addEventListener('click', () => todo('Xuất Markdown'));
-    byId('exportZip').addEventListener('click', () => todo('Xuất Handoff .zip'));
-    byId('copyQuestions').addEventListener('click', () => todo('Sao chép câu hỏi'));
-    byId('copyAiPrompt').addEventListener('click', () => todo('Sao chép prompt AI'));
-    byId('applyAi').addEventListener('click', () => todo('Áp dụng kết quả AI'));
-    byId('addTask').addEventListener('click', () => todo('Thêm task'));
-    byId('regenTasks').addEventListener('click', () => todo('Chia lại task'));
-    document.querySelectorAll('[data-export]').forEach((button) => button.addEventListener('click', () => todo('Xuất ' + button.dataset.export)));
+    byId('figmaFetch').addEventListener('click', () => void fetchFigma());
+    byId('copyQuestions').addEventListener('click', () => void copyText(state.questions.join('\n')));
+    byId('copyAiPrompt').addEventListener('click', () => void copyText(TPExport.aiPrompt(state)));
+    byId('applyAi').addEventListener('click', applyAiResult);
+    byId('addTask').addEventListener('click', addTask);
+    byId('regenTasks').addEventListener('click', recomputeNow);
+    document.querySelectorAll('[data-export]').forEach((button) => button.addEventListener('click', () => {
+      if (button.dataset.export === 'md') exportMarkdown();
+      if (button.dataset.export === 'zip') void exportZip(button);
+    }));
   }
 
   bindInputs();
   bindEvents();
-  render();
   try {
     const savedStep = Number(sessionStorage.getItem('taskPlannerV6.step'));
-    go([1, 2, 3].includes(savedStep) ? savedStep : 1);
+    const initialStep = [1, 2, 3].includes(savedStep) ? savedStep : 1;
+    if (initialStep === 1) {
+      recomputeNow();
+      go(1);
+    } else go(initialStep);
   } catch (_) {
+    recomputeNow();
     go(1);
   }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});

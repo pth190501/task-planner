@@ -131,6 +131,7 @@
         <button id="copyAiPrompt" class="button button-secondary" type="button">Sao chép prompt</button>
         <label for="aiResult">Dán kết quả JSON vào đây</label>
         <textarea id="aiResult" rows="6" placeholder="Dán kết quả đối chiếu vào đây"></textarea>
+        <div id="aiErrors" class="error-list" role="alert" hidden></div>
         <button id="applyAi" class="button button-secondary" type="button">Áp dụng</button>
       </details>
       <footer class="panel-footer">
@@ -171,6 +172,11 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script src="ingest.js"></script>
+  <script src="reqparse.js"></script>
+  <script src="figma.js"></script>
+  <script src="compare.js"></script>
+  <script src="estimate.js"></script>
+  <script src="export.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
