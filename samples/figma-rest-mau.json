@@ -1,0 +1,35 @@
+{
+  "document": {
+    "children": [
+      {
+        "id": "0:1",
+        "name": "Cover",
+        "type": "CANVAS",
+        "children": [
+          { "id": "0:2", "name": "Cover artwork", "type": "FRAME", "children": [] }
+        ]
+      },
+      {
+        "id": "1:1",
+        "name": "App",
+        "type": "CANVAS",
+        "children": [
+          {
+            "id": "1:2",
+            "name": "Screens",
+            "type": "SECTION",
+            "children": [
+              { "id": "1:3", "name": "Login / Default", "type": "FRAME", "children": [] },
+              { "id": "1:4", "name": "Login / Error", "type": "FRAME", "children": [] },
+              { "id": "1:5", "name": "Home", "type": "FRAME", "children": [] },
+              { "id": "1:6", "name": "History / Empty", "type": "FRAME", "children": [] },
+              { "id": "1:7", "name": "History / List", "type": "FRAME", "children": [] },
+              { "id": "1:8", "name": "Settings", "type": "FRAME", "children": [] },
+              { "id": "1:9", "name": "Onboarding", "type": "FRAME", "children": [] }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

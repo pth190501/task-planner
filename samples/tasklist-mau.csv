@@ -1,0 +1,4 @@
+STT,Chức năng,Mô tả
+1,Đăng nhập bằng OTP,Người dùng xác thực tài khoản bằng mã OTP
+2,Tra cứu hóa đơn,Hiển thị và tải hóa đơn dịch vụ
+3,Đổi mật khẩu,Cho phép cập nhật mật khẩu tài khoản
