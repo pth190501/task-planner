@@ -15,6 +15,17 @@
     return Number.isFinite(parsed) ? parsed.toLocaleString('vi-VN') : '—';
   }
 
+  function taskEstimate(task) {
+    if (task.type === 'pending') return 'Chờ xác nhận';
+    const est = task.est || {};
+    const values = ['o', 'm', 'p'].map((key) => Number(est[key]));
+    if (!values.every(Number.isFinite)) return '—';
+    const pert = (values[0] + 4 * values[1] + values[2]) / 6;
+    const buffer = (Number(task.days) || 0) - pert;
+    const format = (value) => Number(value).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+    return values.map(format).join('/') + ' · PERT ' + format(pert) + ' · Buffer ' + (buffer >= 0 ? '+' : '') + format(buffer);
+  }
+
   function cell(item) {
     return String(item === null || item === undefined ? '' : item).replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
   }
@@ -40,24 +51,28 @@
       state.figmaUrl ? '- Figma: ' + cell(state.figmaUrl) : '- Chưa có link Figma',
       '',
       '## Đối chiếu',
-      '| Yêu cầu | Màn | Trạng thái | Ghi chú |',
-      '|---|---|---|---|',
+      '| Yêu cầu | Nguồn | Màn | Figma page/node/state | Trạng thái | Cách/điểm | Ghi chú |',
+      '|---|---|---|---|---|---|---|',
       ...matrix.map((row) => {
         const req = reqById.get(row.reqId);
-        return '| ' + cell(req ? req.title : '—') + ' | ' + cell(row.frameBase) + ' | ' + cell(statusLabels[row.status] || row.status) + ' | ' + cell(row.note) + ' |';
+        const frame = row.frameBase ? framesFor(state, row.frameBase) : { pages: [], ids: [], states: [] };
+        const evidence = [frame.pages.join(', '), frame.ids.length ? 'Node ' + frame.ids.join(', ') : '', frame.states.join(', ')].filter(Boolean).join(' · ');
+        const by = row.by === 'manual' ? 'Sửa tay' : row.by === 'ai' ? 'AI' : 'Cục bộ';
+        const score = Number.isFinite(Number(row.score)) ? Number(row.score).toFixed(2) : '—';
+        return '| ' + cell(req ? req.title : '—') + ' | ' + cell(req ? req.ref : '—') + ' | ' + cell(row.frameBase) + ' | ' + cell(evidence) + ' | ' + cell(statusLabels[row.status] || row.status) + ' | ' + cell(by + ' · ' + score) + ' | ' + cell(row.note) + ' |';
       }),
       '',
       '## Câu hỏi',
       ...(questions.length ? questions.map((question, index) => (index + 1) + '. ' + String(question).replace(/\r?\n/g, ' ')) : ['Chưa có câu hỏi.']),
       '',
       '## Task',
-      '| ID | Task | Loại | Cỡ | Người | Ngày | Rủi ro | Model/Effort | Nguồn |',
-      '|---|---|---|---:|---|---:|---|---|---|',
+      '| ID | Task | Loại | Cỡ | Người | Ngày | O/M/P · PERT · Buffer | Rủi ro | Model/Effort | Nguồn |',
+      '|---|---|---|---:|---|---:|---|---|---|---|',
       ...(tasks.length ? tasks.map((task) => {
         const reqNames = (task.reqIds || []).map((id) => reqById.get(id)).filter(Boolean).map((req) => req.title);
         const sourcesForTask = reqNames.concat(task.frameBases || []).join(', ');
-        return '| ' + cell(task.id) + ' | ' + cell(task.title) + ' | ' + cell(task.type) + ' | ' + cell(task.complexity) + ' | ' + cell(task.owner) + ' | ' + cell(number(task.days)) + ' | ' + cell(task.risk) + ' | ' + cell((task.model || '') + '/' + (task.effort || '')) + ' | ' + cell(sourcesForTask) + ' |';
-      }) : ['| — | Chưa có task | — | — | — | — | — | — | — |']),
+        return '| ' + cell(task.id) + ' | ' + cell(task.title) + ' | ' + cell(task.type) + ' | ' + cell(task.complexity) + ' | ' + cell(task.owner) + ' | ' + cell(number(task.days)) + ' | ' + cell(taskEstimate(task)) + ' | ' + cell(task.risk) + ' | ' + cell((task.model || '') + '/' + (task.effort || '')) + ' | ' + cell(sourcesForTask) + ' |';
+      }) : ['| — | Chưa có task | — | — | — | — | — | — | — | — |']),
       '',
       '## Tổng kết',
       '- Tổng: ' + number(summary && summary.total) + ' ngày công',
@@ -78,15 +93,19 @@
     const frames = Array.isArray(state.frames) ? state.frames : [];
     const names = [];
     const states = [];
+    const pages = [];
+    const ids = [];
     frames.forEach((frame) => {
       const split = splitName(frame.name);
       if (String(frame.base || split.base) !== base) return;
       if (frame.name && !names.includes(frame.name)) names.push(frame.name);
+      if (frame.page && !pages.includes(frame.page)) pages.push(frame.page);
+      if (frame.id && !ids.includes(frame.id)) ids.push(frame.id);
       (Array.isArray(frame.states) ? frame.states : split.states).forEach((item) => {
         if (item && !states.includes(item)) states.push(item);
       });
     });
-    return { names, states };
+    return { names, states, pages, ids };
   }
 
   function handoffFiles(state, summary, today) {
@@ -141,11 +160,12 @@
         ...(linkedReqs.length ? linkedReqs.map((req) => '### ' + req.id + ' ' + req.title + ' (' + (req.ref || 'không rõ nguồn') + ')\n\n' + (String(req.text || '').slice(0, 1500) || 'Chưa có mô tả.')) : ['Không có yêu cầu liên kết trực tiếp.']),
         '',
         '## Màn Figma',
-        ...(linkedFrames.length ? linkedFrames.map((frame) => '- ' + frame.base + (frame.states.length ? ' — trạng thái: ' + frame.states.join(', ') : '') + (frame.names.length ? ' (' + frame.names.join(', ') + ')' : '')) : ['- Không có màn liên kết']),
+        ...(linkedFrames.length ? linkedFrames.map((frame) => '- ' + frame.base + (frame.states.length ? ' — trạng thái: ' + frame.states.join(', ') : '') + (frame.names.length ? ' (' + frame.names.join(', ') + ')' : '') + (frame.pages.length ? ' · page: ' + frame.pages.join(', ') : '') + (frame.ids.length ? ' · node: ' + frame.ids.join(', ') : '')) : ['- Không có màn liên kết']),
         state.figmaUrl ? '- Link: ' + state.figmaUrl : '- Chưa có link Figma',
         '',
         '## Estimate',
         '- O/M/P: ' + number(task.est && task.est.o) + '/' + number(task.est && task.est.m) + '/' + number(task.est && task.est.p),
+        '- PERT trung bình: ' + (task.type === 'pending' ? 'Chưa tính' : task.est ? number((Number(task.est.o) + 4 * Number(task.est.m) + Number(task.est.p)) / 6) : '—') + ' · Buffer: ' + (task.type === 'pending' ? '—' : number((Number(task.days) || 0) - ((Number(task.est && task.est.o) + 4 * Number(task.est && task.est.m) + Number(task.est && task.est.p)) / 6))),
         '- Ngày: ' + number(task.days) + ' · Rủi ro: ' + value(task.risk) + ' · Model/Effort: ' + value(task.model) + '/' + value(task.effort),
         '',
         '## Được chạm',

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const TPExport = require('../export.js');
 
 const state = {
+  version: 6,
   project: 'Mobile App',
   deadline: '2026-12-07',
   figmaUrl: 'https://www.figma.com/design/abc/Home',
@@ -20,12 +21,31 @@ const summary = { total: 2.5, buffer: 0.5, verdict: 'Kịp', byOwner: { Hải: 1
 const md = TPExport.markdown(state, summary, '2026-12-01');
 assert.ok(md.includes('## Câu hỏi'));
 assert.ok(md.includes('Ngày: 2026-12-01'));
+assert.ok(md.includes('URD.pdf · trang 1'));
+assert.ok(md.includes('Node F1'));
+assert.ok(md.includes('O/M/P · PERT · Buffer'));
+assert.ok(md.includes('PERT 1,05'));
 assert.equal(md.split('\n').filter((line) => line.startsWith('| T')).length, state.tasks.length);
 
 const files = TPExport.handoffFiles(state, summary, '2026-12-01');
 assert.ok(files['PLAN.md']);
 assert.ok(files['LOG.md']);
 assert.equal(Object.keys(files).filter((name) => /^TASK-T\d+\.md$/.test(name)).length, 2);
+const planTaskRows = files['PLAN.md'].split('\n').filter((line) => /^\| T\d+ \|/.test(line));
+assert.equal(planTaskRows.length, 2);
+const taskIds = state.tasks.filter((task) => task.type !== 'pending').map((task) => task.id);
+assert.equal(new Set(taskIds).size, taskIds.length);
+const integrationRow = planTaskRows.find((line) => line.includes('Ghép nối & kiểm thử'));
+const dependencies = integrationRow.split('|')[3].split(',').map((id) => id.trim()).filter(Boolean);
+assert.ok(dependencies.length > 0 && dependencies.every((id) => taskIds.includes(id)));
+assert.ok(files['TASK-T1.md'].includes('page: Main'));
+assert.ok(files['TASK-T1.md'].includes('node: F1'));
+assert.ok(files['TASK-T1.md'].includes('URD.pdf · trang 1'));
+assert.ok(files['TASK-T1.md'].includes('PERT trung bình: 1,05'));
+['Mục tiêu', 'Yêu cầu gốc', 'Màn Figma', 'Estimate', 'Được chạm', 'Dừng và ghi LOG', 'Xong khi'].forEach((section) => {
+  assert.ok(files['TASK-T1.md'].includes(section));
+});
+assert.ok(Object.values(files).every((content) => !content.includes('figmaToken')));
 
 const prompt = TPExport.aiPrompt(state);
 assert.ok(prompt.includes('"matrix"'));
@@ -46,5 +66,6 @@ assert.equal(TPExport.applyAi(state, 'abc').errors[0], 'Không đọc được J
 
 const safe = JSON.stringify(TPExport.safeState({ figmaToken: 'x', a: { token: 'y' } }));
 assert.ok(!safe.includes('x') && !safe.includes('y'));
+assert.deepEqual(TPExport.safeState(JSON.parse(JSON.stringify(state))), state);
 
 console.log('export ok');

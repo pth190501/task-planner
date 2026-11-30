@@ -89,14 +89,24 @@
     clearTimeout(saveTimer);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (_) {
-      showToast('Không lưu được dự án');
+    } catch (error) {
+      const quota = error && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED');
+      showToast(quota ? 'Không đủ dung lượng lưu dự án; hãy xuất JSON hoặc bớt tài liệu.' : 'Không lưu được dự án trên máy này.');
     }
   }
 
   function save() {
     clearTimeout(saveTimer);
+    updateStorageSummary();
     saveTimer = setTimeout(persistNow, 300);
+  }
+
+  function updateStorageSummary() {
+    const bytes = new Blob([JSON.stringify(state)]).size;
+    const size = bytes >= 1024 * 1024
+      ? `${(bytes / (1024 * 1024)).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} MB`
+      : `${(bytes / 1024).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} KB`;
+    byId('storageSummary').textContent = `Dữ liệu dự án khoảng ${size} · lưu trên máy`;
   }
 
   function syncInputs() {
@@ -206,6 +216,57 @@
     });
   }
 
+  function frameEvidence(base) {
+    const frames = state.frames.filter((frame) => frame.base === base);
+    return {
+      pages: Array.from(new Set(frames.map((frame) => frame.page).filter(Boolean))),
+      ids: Array.from(new Set(frames.map((frame) => frame.id).filter(Boolean))),
+      states: Array.from(new Set(frames.flatMap((frame) => frame.states || []).filter(Boolean)))
+    };
+  }
+
+  function figmaNodeUrl(nodeId) {
+    if (!state.figmaUrl || !nodeId) return '';
+    if (/^F\d+$/.test(String(nodeId))) return '';
+    try {
+      const url = new URL(state.figmaUrl);
+      if (!TPFigma.fileKey(url.href)) return '';
+      url.searchParams.set('node-id', String(nodeId).replace(':', '-'));
+      return url.href;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function appendFigmaLink(parent, base) {
+    const evidence = frameEvidence(base);
+    const href = figmaNodeUrl(evidence.ids[0]);
+    if (!href) return;
+    const link = appendText(parent, 'a', 'Mở trên Figma', 'muted');
+    link.href = href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+  }
+
+  function matchExplanation(req, row, screen) {
+    const by = row.by === 'manual' ? 'Sửa tay' : row.by === 'ai' ? 'AI' : 'Đối chiếu cục bộ';
+    if (!req) return `${by} · màn chưa có yêu cầu liên kết · điểm ${Number(row.score || 0).toFixed(2)}`;
+    if (!screen) return `${by} · yêu cầu chưa có màn liên kết · điểm ${Number(row.score || 0).toFixed(2)}`;
+    const names = [screen.base, ...screen.states.map((value) => `${screen.base} ${value}`)];
+    let titleScore = 0;
+    let textScore = 0;
+    names.forEach((name) => {
+      titleScore = Math.max(titleScore, TPCompare.score(req.title, name));
+      textScore = Math.max(textScore, 0.8 * TPCompare.score(String(req.text || '').slice(0, 200), name));
+    });
+    const title = TPReq.norm(req.title);
+    const target = TPReq.norm(screen.base);
+    const basis = by !== 'Đối chiếu cục bộ' ? by
+      : title.includes(target) || target.includes(title) ? 'Khớp chuỗi tên'
+        : titleScore || textScore ? 'Khớp từ khóa/từ đồng nghĩa' : 'Không có tín hiệu khớp';
+    return `${basis} · tên ${titleScore.toFixed(2)} · nội dung ×0,8 ${textScore.toFixed(2)} · tổng ${Number(row.score || 0).toFixed(2)}`;
+  }
+
   function renderMatrix() {
     const body = byId('matrixBody');
     body.replaceChildren();
@@ -251,6 +312,12 @@
         select.value = row.frameBase || '';
         const selectLabel = `Màn Figma cho ${requirement ? requirement.title : row.reqId}`;
         addLabeledControl(frameCell, select, `matrix-frame-${index}`, selectLabel);
+        if (frame) {
+          const evidence = frameEvidence(frame.base);
+          const source = [evidence.pages.join(', '), evidence.ids.length ? `Node ${evidence.ids.join(', ')}` : '', evidence.states.length ? `State ${evidence.states.join(', ')}` : ''].filter(Boolean).join(' · ');
+          if (source) appendText(frameCell, 'div', source, 'muted');
+          appendFigmaLink(frameCell, frame.base);
+        }
         select.addEventListener('change', () => {
           const current = state.matrix[index];
           current.frameBase = select.value || null;
@@ -261,6 +328,11 @@
         });
       } else {
         frameCell.textContent = frame ? frame.names.join(', ') : row.frameBase || '—';
+        if (frame) {
+          const evidence = frameEvidence(frame.base);
+          appendText(frameCell, 'div', [evidence.pages.join(', '), evidence.ids.length ? `Node ${evidence.ids.join(', ')}` : ''].filter(Boolean).join(' · '), 'muted');
+          appendFigmaLink(frameCell, frame.base);
+        }
       }
       const statusCell = document.createElement('td');
       const status = appendText(statusCell, 'span', statusLabels[row.status] || row.status || '—', 'status-label');
@@ -273,6 +345,7 @@
       const noteLabel = `Ghi chú cho ${requirement ? requirement.title : row.frameBase || 'màn Figma'}`;
       addLabeledControl(noteCell, note, `matrix-note-${index}`, noteLabel);
       note.placeholder = 'Ghi chú';
+      appendText(noteCell, 'div', matchExplanation(requirement, row, frame), 'muted');
       note.addEventListener('change', () => {
         state.matrix[index].note = note.value;
         state.matrix[index].by = 'manual';
@@ -310,7 +383,16 @@
       const screen = TPFigma.group(state.frames).find((item) => item.base === base);
       return screen ? `${base}${screen.states.length ? ` — ${screen.states.join(', ')}` : ''}` : base;
     });
-    return [sourceText, frames.length ? `Màn: ${frames.join(', ')}` : '', `Model/Effort: ${task.model || '—'}/${task.effort || '—'}`, task.note || ''].filter(Boolean).join('\n\n') || 'Chưa có ghi chú.';
+    const est = task.est || {};
+    const estimates = ['o', 'm', 'p'].map((key) => Number(est[key]));
+    const hasEstimate = task.type !== 'pending' && estimates.every(Number.isFinite);
+    const format = (value) => Number(value).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+    const pert = hasEstimate ? (estimates[0] + 4 * estimates[1] + estimates[2]) / 6 : 0;
+    const buffer = hasEstimate ? (Number(task.days) || 0) - pert : 0;
+    const estimateText = task.type === 'pending' ? 'Chờ xác nhận — chưa tính estimate.'
+      : hasEstimate ? `O/M/P: ${estimates.map(format).join('/')} · PERT: ${format(pert)} · Buffer: ${buffer >= 0 ? '+' : ''}${format(buffer)} · Rủi ro: ${task.risk || '—'}`
+        : 'Chưa có estimate.';
+    return [sourceText, frames.length ? `Màn: ${frames.join(', ')}` : '', estimateText, `Model/Effort: ${task.model || '—'}/${task.effort || '—'}`, task.note || ''].filter(Boolean).join('\n\n') || 'Chưa có ghi chú.';
   }
 
   function updateTaskEstimate(task) {

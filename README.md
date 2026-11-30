@@ -61,6 +61,8 @@ Mỗi trạng thái Figma thêm 0,25 ngày. Buffer rủi ro: Low 10%, Medium 25%
 
 Tài liệu, Figma, token và kế hoạch được xử lý trong trình duyệt và lưu trên máy. Ứng dụng không gửi dữ liệu lên backend và không gọi API AI. Dữ liệu chỉ được gửi tới Figma khi người dùng chủ động bấm Tải danh sách màn.
 
+Giao diện hiển thị dung lượng ước tính của project đang lưu. Nếu trình duyệt hết dung lượng, hãy xuất JSON và giảm bớt tài liệu đã thêm.
+
 ## Checklist kiểm tay
 
 - [ ] Thả samples/URD-mau.md và samples/tasklist-mau.csv; cả hai hiện Đã đọc.

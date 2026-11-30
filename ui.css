@@ -98,6 +98,7 @@ h2 { margin-bottom: 12px; font-size: 18px; line-height: 1.35; }
 .drop-zone p { margin: 0; }
 .drop-zone .muted { font-size: 14px; }
 .file-list { display: grid; gap: 8px; margin: 12px 0 22px; padding: 0; list-style: none; }
+.storage-summary { margin: -12px 0 18px; font-size: 13px; }
 .file-row { display: flex; min-height: 54px; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .file-kind { flex: 0 0 auto; color: var(--muted); }
 .file-info { min-width: 0; flex: 1; }
