@@ -160,19 +160,32 @@
       if (source.meta && source.meta.slides) details.push(`${source.meta.slides} slide`);
       if (details.length) appendText(info, 'div', details.join(' · '), 'file-meta');
       row.append(info);
-      const statusText = source.status === 'ok' ? '✓ Đã đọc' : source.status === 'needs-ocr' ? 'PDF scan, dán nội dung tay' : source.status === 'loading' ? 'Đang đọc' : source.status === 'error' ? source.warning || 'Không đọc được' : source.warning || '';
-      appendText(row, 'span', statusText, 'file-status');
-      row.lastElementChild.dataset.status = source.status || '';
+      const statusText = source.status === 'ok' ? '✓ Đã đọc' : source.status === 'needs-ocr' ? '⚠ PDF scan, dán nội dung tay' : source.status === 'loading' ? 'Đang đọc' : source.status === 'error' ? source.warning || 'Không đọc được' : source.warning || '';
+      const status = appendText(row, 'span', statusText, 'file-status');
+      status.dataset.status = source.status || '';
+      const actions = document.createElement('div');
+      actions.className = 'footer-actions';
+      const disclosure = document.createElement('details');
+      const summary = appendText(disclosure, 'summary', 'Xem', 'button button-secondary');
+      summary.tabIndex = 0;
+      const preview = document.createElement('pre');
+      preview.className = 'file-preview';
+      preview.textContent = String(source.text || source.warning || 'Chưa có nội dung để xem.').slice(0, 2000);
+      disclosure.append(preview);
+      actions.append(disclosure);
+      const remove = document.createElement('button');
+      remove.className = 'button button-secondary';
+      remove.type = 'button';
+      remove.textContent = '✕';
+      remove.setAttribute('aria-label', `Xóa ${source.name || 'tài liệu'}`);
+      remove.addEventListener('click', () => {
+        state.sources = state.sources.filter((itemSource) => itemSource.id !== source.id);
+        render();
+        save();
+      });
+      actions.append(remove);
+      row.append(actions);
       item.append(row);
-      if (typeof source.text === 'string' && source.text) {
-        const disclosure = document.createElement('details');
-        const preview = document.createElement('pre');
-        preview.className = 'file-preview';
-        preview.textContent = source.text.slice(0, 2000);
-        appendText(disclosure, 'summary', 'Xem');
-        disclosure.append(preview);
-        item.append(disclosure);
-      }
       list.append(item);
     });
   }
@@ -294,6 +307,59 @@
     return String(value || 'du-an').trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '-') || 'du-an';
   }
 
+  function fileKind(file) {
+    const extension = String(file.name || '').split('.').pop().toLowerCase();
+    if (extension === 'pdf') return 'pdf';
+    if (extension === 'docx') return 'docx';
+    if (['xlsx', 'xls', 'csv'].includes(extension)) return 'xlsx';
+    if (['pptx', 'ppt'].includes(extension)) return 'pptx';
+    return 'text';
+  }
+
+  function nextSourceNumber() {
+    return state.sources.reduce((highest, source) => {
+      const match = String(source.id || '').match(/^S(\d+)$/);
+      return match ? Math.max(highest, Number(match[1])) : highest;
+    }, 0) + 1;
+  }
+
+  async function addFiles(fileList) {
+    for (const file of Array.from(fileList || [])) {
+      if (state.sources.some((source) => source.name === file.name && Number(source.size) === file.size)) {
+        showToast('Đã có file này');
+        continue;
+      }
+      const source = {
+        id: `S${nextSourceNumber()}`,
+        name: file.name,
+        size: file.size,
+        kind: fileKind(file),
+        text: '',
+        meta: {},
+        status: 'loading',
+        warning: ''
+      };
+      state.sources.push(source);
+      render();
+      if (file.size > 30 * 1024 * 1024) {
+        source.status = 'error';
+        source.warning = 'File quá lớn (>30MB)';
+        render();
+        save();
+        continue;
+      }
+      try {
+        const result = await TPIngest.readFile(file);
+        Object.assign(source, result);
+      } catch (error) {
+        source.status = 'error';
+        source.warning = String(error && error.message || 'Không đọc được file').slice(0, 120);
+      }
+      render();
+      save();
+    }
+  }
+
   function download(filename, content, type) {
     const url = URL.createObjectURL(new Blob([content], { type }));
     const link = document.createElement('a');
@@ -324,6 +390,25 @@
       activeFilter = button.dataset.filter;
       renderMatrix();
     }));
+
+    const dropZone = byId('dropZone');
+    const fileInput = byId('fileInput');
+    fileInput.addEventListener('change', () => {
+      addFiles(fileInput.files);
+      fileInput.value = '';
+    });
+    dropZone.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      dropZone.classList.add('is-over');
+    });
+    dropZone.addEventListener('dragleave', (event) => {
+      if (!dropZone.contains(event.relatedTarget)) dropZone.classList.remove('is-over');
+    });
+    dropZone.addEventListener('drop', (event) => {
+      event.preventDefault();
+      dropZone.classList.remove('is-over');
+      addFiles(event.dataTransfer.files);
+    });
 
     byId('newProject').addEventListener('click', () => {
       if (!confirm('Xoá dự án hiện tại và bắt đầu mới?')) return;

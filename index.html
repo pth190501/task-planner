@@ -54,7 +54,7 @@
       <div id="dropZone" class="drop-zone" role="region" tabindex="0" aria-labelledby="dropTitle" aria-describedby="fileHelp">
         <p id="dropTitle">Kéo thả file vào đây hoặc</p>
         <label class="button button-secondary" for="fileInput">Chọn file</label>
-        <input id="fileInput" class="visually-hidden" type="file" multiple accept=".pdf,.docx,.xlsx,.pptx,.md,.txt,.csv,.json">
+        <input id="fileInput" class="visually-hidden" type="file" multiple accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.pptx,.ppt,.md,.txt,.json,.html,.htm">
         <p id="fileHelp" class="muted">PDF, Word, Excel, PowerPoint, Markdown, TXT, CSV, JSON</p>
       </div>
       <ul id="fileList" class="file-list" aria-label="Tài liệu đã thêm"></ul>
@@ -170,6 +170,7 @@
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="ingest.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
