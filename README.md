@@ -1,14 +1,18 @@
-# Task Planner V7
+# Task Planner V8
 
 Công cụ chạy trong trình duyệt để biến tài liệu và Figma thành kế hoạch công việc, không cần backend.
 
-Có thể chọn **Dùng bộ mẫu** ở bước Tài liệu để xem nhanh toàn bộ luồng. Khi mở lần đầu, dữ liệu V6 được chuyển sang V7 và giữ lại bản V6 dự phòng; token Figma vẫn ở khóa localStorage riêng hiện có.
+Có thể chọn **Dùng bộ mẫu** ở bước Tài liệu để xem nhanh toàn bộ luồng. Dữ liệu dự án V6/V7 được chuyển sang V8 và giữ lại bản cũ làm dự phòng; token Figma vẫn ở khóa localStorage riêng hiện có.
 
 ## Luồng 3 bước
 
 1. Tài liệu: thả hoặc chọn tài liệu, thêm danh sách màn Figma và thành viên.
 2. Đối chiếu: xem yêu cầu khớp, cần xác nhận hoặc thiếu màn; sửa màn và ghi chú trực tiếp.
-3. Task & Estimate: xem task theo màn/yêu cầu, chia người, chỉnh ngày công và xuất kết quả.
+3. Task & Estimate: xem task theo màn/yêu cầu, chia người, chỉnh ngày công, đặt phụ thuộc và xem đường găng rồi xuất kết quả.
+
+Đường găng tính trên ngày công ước tính và quan hệ phụ thuộc; chưa cân bằng lịch theo năng lực từng người.
+
+Đường găng dùng ngày công ước tính và các quan hệ phụ thuộc; chưa cân bằng lịch theo năng lực từng người.
 
 ## Định dạng và giới hạn
 

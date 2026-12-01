@@ -3,6 +3,7 @@
 
   const STORAGE_KEY = TPState.STORAGE_KEY;
   const LEGACY_STORAGE_KEY = TPState.LEGACY_STORAGE_KEY;
+  const OLDEST_STORAGE_KEY = TPState.OLDEST_STORAGE_KEY;
   const figmaTokenKey = 'taskPlannerV6.figmaToken';
   const inputKeys = ['project', 'pasted', 'figmaUrl', 'figmaRaw', 'deadline', 'team'];
   const statusLabels = {
@@ -22,6 +23,7 @@
   };
 
   let stateStorageKey = STORAGE_KEY;
+  let stateStorageFallbackKeys = [];
   let migrationNotice = '';
 
   function load() {
@@ -32,6 +34,7 @@
       loaded = TPState.migrate(null);
     }
     stateStorageKey = loaded.storageKey;
+    stateStorageFallbackKeys = loaded.fallbackKeys || [];
     migrationNotice = loaded.notice;
     return loaded.state;
   }
@@ -59,19 +62,19 @@
       localStorage.setItem(stateStorageKey, serialized);
     } catch (error) {
       const quota = error && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED');
-      if (quota && stateStorageKey === STORAGE_KEY) {
+      const fallbackKey = stateStorageFallbackKeys[0];
+      if (quota && fallbackKey && fallbackKey !== stateStorageKey) {
         try {
-          if (localStorage.getItem(LEGACY_STORAGE_KEY) !== null) {
-            localStorage.setItem(LEGACY_STORAGE_KEY, serialized);
-            if (localStorage.getItem(LEGACY_STORAGE_KEY) === serialized) {
-              localStorage.removeItem(STORAGE_KEY);
-              stateStorageKey = LEGACY_STORAGE_KEY;
-              migrationNotice = 'Bộ nhớ đầy; project V7 được lưu lại trên khóa V6 để giữ thay đổi mới.';
-              updateStorageSummary();
-              showToast(migrationNotice);
-              return;
-            }
-          }
+          localStorage.setItem(fallbackKey, serialized);
+          if (localStorage.getItem(fallbackKey) !== serialized) throw new Error('Storage fallback readback mismatch');
+          localStorage.removeItem(stateStorageKey);
+          stateStorageKey = fallbackKey;
+          stateStorageFallbackKeys = stateStorageFallbackKeys.slice(1);
+          const fallbackVersion = fallbackKey === LEGACY_STORAGE_KEY ? 'V7' : fallbackKey === OLDEST_STORAGE_KEY ? 'V6' : 'cũ';
+          migrationNotice = `Bộ nhớ đầy; project V8 được lưu lại trên khóa ${fallbackVersion} để giữ thay đổi mới.`;
+          updateStorageSummary();
+          showToast(migrationNotice);
+          return;
         } catch (_) {}
       }
       showToast(quota ? 'Không đủ dung lượng lưu dự án; hãy xuất JSON hoặc bớt tài liệu.' : 'Không lưu được dự án trên máy này.');
@@ -90,13 +93,16 @@
       : `${(bytes / 1024).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} KB`;
     const bytes = new Blob([JSON.stringify(state)]).size;
     let backupBytes = 0;
-    if (stateStorageKey === STORAGE_KEY) {
-      try {
-        const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
-        if (legacy) backupBytes = new Blob([legacy]).size;
-      } catch (_) {}
-    }
-    byId('storageSummary').textContent = `Dữ liệu dự án khoảng ${format(bytes)}${backupBytes ? ` · bản V6 dự phòng ${format(backupBytes)}` : ''} · lưu trên máy`;
+    let backupVersion = '';
+    try {
+      const backupKey = stateStorageFallbackKeys[0];
+      const backup = backupKey && localStorage.getItem(backupKey);
+      if (backup) {
+        backupBytes = new Blob([backup]).size;
+        backupVersion = backupKey === LEGACY_STORAGE_KEY ? 'V7' : backupKey === OLDEST_STORAGE_KEY ? 'V6' : 'cũ';
+      }
+    } catch (_) {}
+    byId('storageSummary').textContent = `Dữ liệu dự án khoảng ${format(bytes)}${backupBytes ? ` · khóa ${backupVersion} dự phòng ${format(backupBytes)}` : ''} · lưu trên máy`;
   }
 
   function syncInputs() {
@@ -421,7 +427,36 @@
     task.effort = risk === 'High' ? 'HIGH' : risk === 'Medium' ? 'MEDIUM' : 'LOW';
   }
 
-  function renderTaskSummary() {
+  function taskDisplayTitle(task, schedule) {
+    const name = task.title || task.id || 'Task';
+    const pathItem = schedule && schedule.items.find((item) => item.id === task.id);
+    return `${task.id ? `${task.id} · ` : ''}${name}${task.locked ? ' · đã sửa tay' : ''}${pathItem && pathItem.critical ? ' · Đường găng' : ''}`;
+  }
+
+  function renderTaskSchedule(schedule) {
+    const summary = byId('criticalPathSummary');
+    if (!state.tasks.length) summary.textContent = 'Chưa có task để tính đường găng.';
+    else if (schedule.error) summary.textContent = `Không tính được đường găng: ${schedule.error}`;
+    else if (schedule.path.length) summary.textContent = `Đường găng: ${schedule.path.join(' → ')} · ${schedule.duration.toLocaleString('vi-VN')} ngày công; chưa cân bằng tải theo người.`;
+    else summary.textContent = 'Chưa có task đủ điều kiện tính đường găng.';
+
+    const metrics = new Map(schedule.items.map((item) => [item.id, item]));
+    document.querySelectorAll('#taskBody tr[data-task-id]').forEach((row) => {
+      const task = state.tasks.find((item) => String(item.id) === row.dataset.taskId);
+      if (!task) return;
+      const title = row.querySelector('[data-task-summary]');
+      const slack = row.querySelector('[data-task-slack]');
+      const item = metrics.get(String(task.id));
+      if (title) title.textContent = taskDisplayTitle(task, schedule);
+      if (!slack) return;
+      slack.textContent = task.type === 'pending' ? 'Chờ xác nhận — chưa tính CPM.'
+        : schedule.error ? `Chưa tính slack: ${schedule.error}`
+          : item ? item.critical ? 'Đường găng · Slack 0 ngày công' : `Slack ${item.slack.toLocaleString('vi-VN')} ngày công`
+            : 'Chưa có dữ liệu lịch.';
+    });
+  }
+
+  function renderTaskSummary(schedule = TPEstimate.criticalPath(state.tasks)) {
     const summary = estimateSummary();
     const people = TPEstimate.members(state.team).length;
     const buffer = `${summary.buffer >= 0 ? '+' : ''}${summary.buffer.toLocaleString('vi-VN')}`;
@@ -433,16 +468,69 @@
     byId('ownerSummary').textContent = owners.length
       ? `Theo người: ${owners.map(([name, days]) => `${name} ${days.toLocaleString('vi-VN')} ngày`).join(' · ')}`
       : 'Chưa có phân công.';
+    renderTaskSchedule(schedule);
   }
 
-  function taskDisplayTitle(task) {
-    return (task.title || task.id || 'Task') + (task.locked ? ' · đã sửa tay' : '');
+  function renderTaskDependencies(task, parent, titleElement) {
+    if (task.type === 'pending') return;
+    const dependencyDetails = document.createElement('details');
+    dependencyDetails.className = 'task-dependencies';
+    const selected = new Set(Array.isArray(task.dependsOn) ? task.dependsOn.map(String) : []);
+    const dependencySummary = appendText(dependencyDetails, 'summary', `Phụ thuộc (${selected.size})`);
+    appendText(dependencyDetails, 'p', 'Chọn các task cần hoàn thành trước. Task chờ xác nhận không tham gia CPM.', 'muted');
+    const options = document.createElement('fieldset');
+    options.className = 'dependency-list';
+    appendText(options, 'legend', 'Task tiên quyết');
+    const candidates = state.tasks.filter((other) => other.id && other.id !== task.id && other.type !== 'pending');
+    const candidateIds = new Set(candidates.map((other) => String(other.id)));
+    const stale = Array.from(selected).filter((id) => !candidateIds.has(id)).map((id) => {
+      const oldTask = state.tasks.find((item) => String(item.id) === id);
+      const reason = !oldTask ? 'task không còn tồn tại' : oldTask.id === task.id ? 'không thể phụ thuộc chính mình' : 'task chờ xác nhận';
+      return { id, title: `${oldTask ? oldTask.title : 'Task'} — ${reason}`, unavailable: true };
+    });
+    const optionsToShow = candidates.map((other) => ({ id: String(other.id), title: other.title, unavailable: false })).concat(stale);
+    if (!optionsToShow.length) appendText(options, 'p', 'Chưa có task khác để liên kết.', 'muted');
+    optionsToShow.forEach((other) => {
+      const label = document.createElement('label');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.value = other.id;
+      checkbox.checked = selected.has(String(other.id));
+      checkbox.disabled = other.unavailable && !checkbox.checked;
+      checkbox.id = `task-dependency-${task.id}-${other.id}`;
+      checkbox.setAttribute('aria-label', `${other.id} — ${other.title}`);
+      appendText(label, 'span', `${other.id} — ${other.title}`);
+      label.prepend(checkbox);
+      label.htmlFor = checkbox.id;
+      checkbox.addEventListener('change', () => {
+        const previous = Array.isArray(task.dependsOn) ? task.dependsOn.slice() : [];
+        const next = Array.from(options.querySelectorAll('input:checked')).map((input) => input.value);
+        task.dependsOn = next;
+        const schedule = TPEstimate.criticalPath(state.tasks);
+        if (schedule.error && next.length > previous.length) {
+          task.dependsOn = previous;
+          checkbox.checked = previous.includes(other.id);
+          dependencySummary.textContent = `Phụ thuộc (${previous.length})`;
+          showToast(schedule.error);
+          return;
+        }
+        task.locked = true;
+        dependencySummary.textContent = `Phụ thuộc (${next.length})`;
+        titleElement.textContent = taskDisplayTitle(task, schedule);
+        renderTaskSummary(schedule);
+        save();
+      });
+      options.append(label);
+    });
+    dependencyDetails.append(options);
+    parent.append(dependencyDetails);
   }
 
   function renderTasks() {
     const body = byId('taskBody');
     body.replaceChildren();
-    renderTaskSummary();
+    const schedule = TPEstimate.criticalPath(state.tasks);
+    renderTaskSummary(schedule);
     if (!state.tasks.length) {
       const row = document.createElement('tr');
       const cell = appendText(row, 'td', 'Chưa có task. Hoàn tất bước đối chiếu trước.', 'empty-row');
@@ -454,9 +542,11 @@
     const members = TPEstimate.members(state.team);
     state.tasks.forEach((task) => {
       const row = document.createElement('tr');
+      row.dataset.taskId = String(task.id || '');
       const titleCell = document.createElement('td');
       const details = document.createElement('details');
-      const summary = appendText(details, 'summary', taskDisplayTitle(task), 'task-details-summary');
+      const summary = appendText(details, 'summary', taskDisplayTitle(task, schedule), 'task-details-summary');
+      summary.dataset.taskSummary = '';
       const content = document.createElement('div');
       content.className = 'task-detail-content';
       const titleInputId = `task-title-${task.id}`;
@@ -470,6 +560,9 @@
       titleInput.setAttribute('aria-label', `Tên task ${task.id || ''}`);
       titleLabel.append(titleInput);
       appendText(content, 'p', taskText(task));
+      const taskSchedule = appendText(content, 'p', '', 'muted task-schedule-summary');
+      taskSchedule.dataset.taskSlack = '';
+      renderTaskDependencies(task, content, summary);
       details.append(content);
       titleInput.addEventListener('input', () => {
         task.title = titleInput.value;
@@ -486,10 +579,13 @@
       remove.textContent = '✕';
       remove.setAttribute('aria-label', `Xóa task ${task.title || task.id}`);
       remove.addEventListener('click', () => {
+        const affected = state.tasks.filter((item) => item.id !== task.id && Array.isArray(item.dependsOn) && item.dependsOn.includes(task.id));
+        affected.forEach((item) => { item.dependsOn = item.dependsOn.filter((id) => id !== task.id); });
         state.tasks = state.tasks.filter((item) => item.id !== task.id);
         renderTasks();
         renderStepper();
         save();
+        if (affected.length) showToast(`Đã gỡ phụ thuộc tới ${task.id} khỏi ${affected.length} task.`);
       });
       titleCell.append(remove);
       row.append(titleCell);
@@ -506,7 +602,16 @@
       });
       typeSelect.value = task.type;
       typeSelect.addEventListener('change', () => {
+        const previousType = task.type;
         task.type = typeSelect.value;
+        if (task.type === 'pending') {
+          const affected = state.tasks.filter((item) => item.id !== task.id && Array.isArray(item.dependsOn) && item.dependsOn.includes(task.id));
+          affected.forEach((item) => { item.dependsOn = item.dependsOn.filter((id) => id !== task.id); });
+          task.dependsOn = [];
+          if (affected.length) showToast(`Đã gỡ phụ thuộc tới ${task.id}; task đang chờ xác nhận không tham gia CPM.`);
+        } else if (task.type === 'integration' && previousType !== 'integration' && !(task.dependsOn || []).length) {
+          task.dependsOn = state.tasks.filter((item) => item.id !== task.id && item.type !== 'pending').map((item) => item.id);
+        }
         task.locked = true;
         if (!task.daysEdited || task.type === 'pending') updateTaskEstimate(task);
         renderTasks();
@@ -589,6 +694,7 @@
       row.append(sourcesCell);
       body.append(row);
     });
+    renderTaskSchedule(schedule);
     renderFactors();
   }
 
@@ -850,7 +956,7 @@
 
   function exportMarkdown() {
     const slug = safeFilename(state.project);
-    download(slug + '.md', TPExport.markdown(state, estimateSummary(), todayISO()), 'text/markdown;charset=utf-8');
+    download(slug + '.md', TPExport.markdown(state, estimateSummary(), todayISO(), TPEstimate.criticalPath(state.tasks)), 'text/markdown;charset=utf-8');
   }
 
   function exportJson() {
@@ -886,7 +992,7 @@
       const JSZip = await loadZip();
       const zip = new JSZip();
       const folder = zip.folder(slug);
-      const files = TPExport.handoffFiles(state, estimateSummary(), todayISO());
+      const files = TPExport.handoffFiles(state, estimateSummary(), todayISO(), TPEstimate.criticalPath(state.tasks));
       Object.entries(files).forEach(([name, content]) => folder.file(name, content));
       const blob = await zip.generateAsync({ type: 'blob' });
       download(slug + '-handoff.zip', blob, 'application/zip');
@@ -971,7 +1077,7 @@
       state.tasks = state.tasks.filter((task) => task.locked || task.title !== patch.title);
       const reqIds = patch.reqIds.filter((id) => state.reqs.some((req) => req.id === id));
       const frameBases = patch.frameBases.filter((base) => state.frames.some((frame) => frame.base === base));
-      const task = { ...patch, id: nextTaskId(), reqIds, frameBases, owner: '', risk: 'Low', locked: true, daysEdited: false };
+      const task = { ...patch, id: nextTaskId(), reqIds, frameBases, dependsOn: [], owner: '', risk: 'Low', locked: true, daysEdited: false };
       updateTaskEstimate(task);
       task.locked = true;
       state.tasks.push(task);
@@ -983,7 +1089,7 @@
 
   function addTask() {
     const task = {
-      id: nextTaskId(), title: 'Task mới', type: 'logic', complexity: 'S', reqIds: [], frameBases: [],
+      id: nextTaskId(), title: 'Task mới', type: 'logic', complexity: 'S', reqIds: [], frameBases: [], dependsOn: [],
       owner: '', days: 0, est: { o: 0, m: 0, p: 0 }, risk: 'Low', model: 'Haiku', effort: 'LOW',
       note: '', locked: true, daysEdited: false, statesCount: 0
     };
@@ -1051,7 +1157,7 @@
         showAiErrors([]);
         recomputeNow();
       } catch (_) {
-        alert('File không phải dữ liệu Task Planner V6/V7');
+        alert('File không phải dữ liệu Task Planner V6/V7/V8');
       } finally {
         event.target.value = '';
       }
