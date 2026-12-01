@@ -12,22 +12,25 @@ const state = {
   matrix: [{ reqId: 'R1', frameBase: 'Login', status: 'matched', score: 0.8, note: '' }],
   questions: ['Có cần hỗ trợ đăng nhập bằng OTP không?'],
   tasks: [
-    { id: 'T1', title: 'Màn Login', type: 'screen-new', complexity: 'S', owner: 'Hải', days: 1.5, risk: 'Low', model: 'Haiku', effort: 'LOW', est: { o: 0.7, m: 1, p: 1.6 }, reqIds: ['R1'], frameBases: ['Login'] },
-    { id: 'T2', title: 'Ghép nối & kiểm thử', type: 'integration', complexity: 'S', owner: 'An', days: 1, risk: 'Low', model: 'Haiku', effort: 'LOW', est: { o: 1, m: 1, p: 1 }, reqIds: [], frameBases: [] },
+    { id: 'T1', title: 'Màn Login', type: 'screen-new', complexity: 'S', owner: 'Hải', days: 1.5, risk: 'Low', model: 'Haiku', effort: 'LOW', est: { o: 0.7, m: 1, p: 1.6 }, reqIds: ['R1'], frameBases: ['Login'], dependsOn: [] },
+    { id: 'T2', title: 'Ghép nối & kiểm thử', type: 'integration', complexity: 'S', owner: 'An', days: 1, risk: 'Low', model: 'Haiku', effort: 'LOW', est: { o: 1, m: 1, p: 1 }, reqIds: [], frameBases: [], dependsOn: ['T1'] },
     { id: 'T3', title: 'Chờ xác nhận: Home', type: 'pending', complexity: 'S', days: 0, reqIds: [], frameBases: ['Home'] }
   ]
 };
 const summary = { total: 2.5, buffer: 0.5, verdict: 'Kịp', byOwner: { Hải: 1.5, An: 1 } };
-const md = TPExport.markdown(state, summary, '2026-12-01');
+const schedule = { duration: 2.5, path: ['T1', 'T2'], items: [{ id: 'T1', slack: 0, critical: true }, { id: 'T2', slack: 0, critical: true }], error: '' };
+const md = TPExport.markdown(state, summary, '2026-12-01', schedule);
 assert.ok(md.includes('## Câu hỏi'));
 assert.ok(md.includes('Ngày: 2026-12-01'));
 assert.ok(md.includes('URD.pdf · trang 1'));
 assert.ok(md.includes('Node F1'));
 assert.ok(md.includes('O/M/P · PERT · Buffer'));
 assert.ok(md.includes('PERT 1,05'));
+assert.ok(md.includes('Đường găng: T1 → T2'));
+assert.ok(md.includes('| T2 | Ghép nối & kiểm thử | T1 |'));
 assert.equal(md.split('\n').filter((line) => line.startsWith('| T')).length, state.tasks.length);
 
-const files = TPExport.handoffFiles(state, summary, '2026-12-01');
+const files = TPExport.handoffFiles(state, summary, '2026-12-01', schedule);
 assert.ok(files['PLAN.md']);
 assert.ok(files['LOG.md']);
 assert.equal(Object.keys(files).filter((name) => /^TASK-T\d+\.md$/.test(name)).length, 2);
@@ -41,6 +44,7 @@ assert.ok(dependencies.length > 0 && dependencies.every((id) => taskIds.includes
 assert.ok(files['TASK-T1.md'].includes('page: Main'));
 assert.ok(files['TASK-T1.md'].includes('node: F1'));
 assert.ok(files['TASK-T1.md'].includes('URD.pdf · trang 1'));
+assert.ok(files['TASK-T2.md'].includes('## Phụ thuộc\n- T1'));
 assert.ok(files['TASK-T1.md'].includes('PERT trung bình: 1,05'));
 ['Mục tiêu', 'Yêu cầu gốc', 'Màn Figma', 'Estimate', 'Được chạm', 'Dừng và ghi LOG', 'Xong khi'].forEach((section) => {
   assert.ok(files['TASK-T1.md'].includes(section));
@@ -67,5 +71,12 @@ assert.equal(TPExport.applyAi(state, 'abc').errors[0], 'Không đọc được J
 const safe = JSON.stringify(TPExport.safeState({ figmaToken: 'x', a: { token: 'y' } }));
 assert.ok(!safe.includes('x') && !safe.includes('y'));
 assert.deepEqual(TPExport.safeState(JSON.parse(JSON.stringify(state))), state);
+
+const noIntegrationDeps = { ...state, tasks: state.tasks.map((task) => task.id === 'T2' ? { ...task, dependsOn: [] } : task) };
+const customIntegrationFiles = TPExport.handoffFiles(noIntegrationDeps, summary, '2026-12-01', schedule);
+assert.ok(customIntegrationFiles['PLAN.md'].includes('| T2 | Ghép nối & kiểm thử | — |'));
+const legacyTasks = state.tasks.map(({ dependsOn, ...task }) => task);
+const legacyFiles = TPExport.handoffFiles({ ...state, tasks: legacyTasks }, summary, '2026-12-01', schedule);
+assert.ok(legacyFiles['PLAN.md'].includes('| T2 | Ghép nối & kiểm thử | T1 |'));
 
 console.log('export ok');

@@ -34,4 +34,32 @@ const loads = TPEstimate.members('An - API\nHải - UIKit').map((owner) => tasks
 const largest = Math.max(...tasks.filter((task) => task.type !== 'pending').map((task) => task.days));
 assert.ok(Math.abs(loads[0] - loads[1]) <= largest);
 
+const schedule = TPEstimate.criticalPath([
+  { id: 'T1', days: 2, dependsOn: [] },
+  { id: 'T2', days: 3, dependsOn: ['T1'] },
+  { id: 'T3', days: 4, dependsOn: ['T1'] },
+  { id: 'T4', days: 1, dependsOn: ['T2', 'T3'] },
+  { id: 'T5', days: 0, type: 'pending', dependsOn: [] }
+]);
+assert.equal(schedule.error, '');
+assert.equal(schedule.duration, 7);
+assert.deepEqual(schedule.path, ['T1', 'T3', 'T4']);
+assert.deepEqual(schedule.items.map((item) => [item.id, item.slack]), [['T1', 0], ['T2', 1], ['T3', 0], ['T4', 0]]);
+assert.equal(TPEstimate.criticalPath([{ id: 'T1', days: 'Infinity', dependsOn: [] }]).duration, 0);
+assert.match(TPEstimate.criticalPath([{ id: 'T1', days: 1, dependsOn: ['T1'] }]).error, /chính nó/);
+assert.match(TPEstimate.criticalPath([{ id: 'T1', days: 1, dependsOn: ['T2'] }, { id: 'T2', days: 1, dependsOn: ['T1'] }]).error, /vòng lặp/i);
+assert.match(TPEstimate.criticalPath([{ id: 'T1', days: 1, dependsOn: ['T99'] }]).error, /T99/);
+assert.match(TPEstimate.criticalPath([{ id: 'T1', days: 1, dependsOn: ['T2'] }, { id: 'T2', days: 0, type: 'pending' }]).error, /chờ xác nhận/i);
+
+const integration = tasks.find((task) => task.type === 'integration');
+assert.deepEqual(integration.dependsOn, tasks.filter((task) => task.type !== 'integration' && task.type !== 'pending').map((task) => task.id));
+const addedReqs = reqs.concat({ id: 'R0', title: 'Đăng ký', text: 'Tạo tài khoản.' });
+const addedScreens = [{ base: 'Account', states: [], nodeCount: 10 }, ...screens];
+const addedMatrix = [{ reqId: 'R0', frameBase: 'Account', status: 'matched', score: 1, note: '', by: 'local' }, ...matrix];
+const rebuiltWithNewTask = TPEstimate.build(addedReqs, addedScreens, addedMatrix, tasks, TPEstimate.DEFAULT_FACTORS, 'An - API\nHải - UIKit');
+assert.equal(rebuiltWithNewTask.find((task) => task.title === 'Màn Login').id, tasks.find((task) => task.title === 'Màn Login').id);
+const linkedPrevious = tasks.map((task) => task.title === 'Màn Home' ? { ...task, dependsOn: ['T1'] } : task);
+const rebuiltLink = TPEstimate.build(addedReqs, addedScreens, addedMatrix, linkedPrevious, TPEstimate.DEFAULT_FACTORS, 'An - API\nHải - UIKit');
+assert.deepEqual(rebuiltLink.find((task) => task.title === 'Màn Home').dependsOn, ['T1']);
+
 console.log('estimate ok');

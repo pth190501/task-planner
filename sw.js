@@ -1,4 +1,4 @@
-const CACHE_NAME = 'task-planner-v7-1';
+const CACHE_NAME = 'task-planner-v8-1';
 const APP_SHELL = ['./', './index.html', './ui.css', './app.js', './state.js', './ingest.js', './reqparse.js', './figma.js', './compare.js', './estimate.js', './export.js', './manifest.webmanifest', './samples/URD-mau.md', './samples/figma-danh-sach.txt'];
 
 self.addEventListener('install', (event) => {

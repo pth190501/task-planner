@@ -26,6 +26,25 @@
     return values.map(format).join('/') + ' · PERT ' + format(pert) + ' · Buffer ' + (buffer >= 0 ? '+' : '') + format(buffer);
   }
 
+  function taskDependencies(task, tasks) {
+    if (Array.isArray(task.dependsOn)) return Array.from(new Set(task.dependsOn.map(String).filter(Boolean)));
+    return task.type === 'integration' ? tasks.filter((item) => item.id !== task.id && item.type !== 'pending').map((item) => String(item.id)) : [];
+  }
+
+  function taskSchedule(task, schedule) {
+    if (task.type === 'pending') return 'Chờ xác nhận';
+    if (!schedule) return '—';
+    if (schedule.error) return 'Không tính được: ' + schedule.error;
+    const item = schedule.items.find((entry) => entry.id === task.id);
+    return item ? item.critical ? 'Đường găng · Slack 0' : 'Slack ' + number(item.slack) : '—';
+  }
+
+  function scheduleSummary(schedule) {
+    if (!schedule) return '';
+    if (schedule.error) return 'Không tính được đường găng: ' + schedule.error;
+    return schedule.path.length ? schedule.path.join(' → ') + ' · ' + number(schedule.duration) + ' ngày công' : 'Chưa có task đủ điều kiện';
+  }
+
   function cell(item) {
     return String(item === null || item === undefined ? '' : item).replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
   }
@@ -34,7 +53,7 @@
     return Array.isArray(state && state.reqs) ? state.reqs : [];
   }
 
-  function markdown(state, summary, today) {
+  function markdown(state, summary, today, schedule) {
     const reqs = reqList(state);
     const reqById = new Map(reqs.map((req) => [req.id, req]));
     const sources = Array.isArray(state.sources) ? state.sources : [];
@@ -66,13 +85,15 @@
       ...(questions.length ? questions.map((question, index) => (index + 1) + '. ' + String(question).replace(/\r?\n/g, ' ')) : ['Chưa có câu hỏi.']),
       '',
       '## Task',
-      '| ID | Task | Loại | Cỡ | Người | Ngày | O/M/P · PERT · Buffer | Rủi ro | Model/Effort | Nguồn |',
-      '|---|---|---|---:|---|---:|---|---|---|---|',
+      '- Đường găng: ' + cell(scheduleSummary(schedule) || 'Chưa tính'),
+      '| ID | Task | Phụ thuộc | Loại | Cỡ | Người | Ngày | O/M/P · PERT · Buffer | Đường găng / Slack | Rủi ro | Model/Effort | Nguồn |',
+      '|---|---|---|---:|---|---:|---:|---|---|---|---|---|',
       ...(tasks.length ? tasks.map((task) => {
         const reqNames = (task.reqIds || []).map((id) => reqById.get(id)).filter(Boolean).map((req) => req.title);
         const sourcesForTask = reqNames.concat(task.frameBases || []).join(', ');
-        return '| ' + cell(task.id) + ' | ' + cell(task.title) + ' | ' + cell(task.type) + ' | ' + cell(task.complexity) + ' | ' + cell(task.owner) + ' | ' + cell(number(task.days)) + ' | ' + cell(taskEstimate(task)) + ' | ' + cell(task.risk) + ' | ' + cell((task.model || '') + '/' + (task.effort || '')) + ' | ' + cell(sourcesForTask) + ' |';
-      }) : ['| — | Chưa có task | — | — | — | — | — | — | — | — |']),
+        const dependencies = taskDependencies(task, tasks).join(', ') || '—';
+        return '| ' + cell(task.id) + ' | ' + cell(task.title) + ' | ' + cell(dependencies) + ' | ' + cell(task.type) + ' | ' + cell(task.complexity) + ' | ' + cell(task.owner) + ' | ' + cell(number(task.days)) + ' | ' + cell(taskEstimate(task)) + ' | ' + cell(taskSchedule(task, schedule)) + ' | ' + cell(task.risk) + ' | ' + cell((task.model || '') + '/' + (task.effort || '')) + ' | ' + cell(sourcesForTask) + ' |';
+      }) : ['| — | Chưa có task | — | — | — | — | — | — | — | — | — | — |']),
       '',
       '## Tổng kết',
       '- Tổng: ' + number(summary && summary.total) + ' ngày công',
@@ -108,7 +129,7 @@
     return { names, states, pages, ids };
   }
 
-  function handoffFiles(state, summary, today) {
+  function handoffFiles(state, summary, today, schedule) {
     const reqById = new Map(reqList(state).map((req) => [req.id, req]));
     const tasks = Array.isArray(state.tasks) ? state.tasks : [];
     const implementationTasks = tasks.filter((task) => task.type !== 'pending');
@@ -132,9 +153,7 @@
       '| ID | Task | Phụ thuộc | Người làm | Model/Effort | Ngày | Trạng thái ⬜ TODO |',
       '|---|---|---|---|---|---:|---|',
       ...implementationTasks.map((task) => {
-        const dependencies = task.type === 'integration'
-          ? implementationTasks.filter((item) => item.id !== task.id).map((item) => item.id).join(', ') || '—'
-          : '—';
+        const dependencies = taskDependencies(task, implementationTasks).join(', ') || '—';
         return '| ' + cell(task.id) + ' | ' + cell(task.title) + ' | ' + cell(dependencies) + ' | ' + cell(task.owner) + ' | ' + cell((task.model || '') + '/' + (task.effort || '')) + ' | ' + cell(number(task.days)) + ' | ⬜ TODO |';
       }),
       '',
@@ -142,7 +161,8 @@
       ...(pendingTasks.length ? pendingTasks.map((task) => '- ' + cell(task.title)) : ['- Không có']),
       '',
       '## Estimate tổng (' + cell(today || '—') + ')',
-      '- ' + number(summary && summary.total) + ' ngày công · ' + value(summary && summary.verdict)
+      '- ' + number(summary && summary.total) + ' ngày công · ' + value(summary && summary.verdict),
+      '- Đường găng: ' + value(scheduleSummary(schedule) || 'Chưa tính')
     ].join('\n');
 
     const files = { 'PLAN.md': plan };
@@ -162,6 +182,15 @@
         '## Màn Figma',
         ...(linkedFrames.length ? linkedFrames.map((frame) => '- ' + frame.base + (frame.states.length ? ' — trạng thái: ' + frame.states.join(', ') : '') + (frame.names.length ? ' (' + frame.names.join(', ') + ')' : '') + (frame.pages.length ? ' · page: ' + frame.pages.join(', ') : '') + (frame.ids.length ? ' · node: ' + frame.ids.join(', ') : '')) : ['- Không có màn liên kết']),
         state.figmaUrl ? '- Link: ' + state.figmaUrl : '- Chưa có link Figma',
+        '',
+        '## Phụ thuộc',
+        ...(taskDependencies(task, implementationTasks).length ? taskDependencies(task, implementationTasks).map((dependencyId) => {
+          const dependency = tasks.find((item) => item.id === dependencyId);
+          return '- ' + dependencyId + (dependency ? ' — ' + value(dependency.title) : ' — task không còn tồn tại');
+        }) : ['- Không có']),
+        '',
+        '## Đường găng / Slack',
+        '- ' + taskSchedule(task, schedule),
         '',
         '## Estimate',
         '- O/M/P: ' + number(task.est && task.est.o) + '/' + number(task.est && task.est.m) + '/' + number(task.est && task.est.p),

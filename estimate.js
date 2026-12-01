@@ -95,7 +95,7 @@
   function makeTask({ title, type, complexity, reqIds = [], frameBases = [], statesCount = 0, text = '' }, factors) {
     const risk = riskFor(type, complexity, text);
     const task = {
-      id: '', title, type, complexity, reqIds, frameBases, owner: '', days: 0,
+      id: '', title, type, complexity, reqIds, frameBases, dependsOn: [], owner: '', days: 0,
       est: { o: 0, m: 0, p: 0 }, risk, ...advice(risk),
       note: '', locked: false, statesCount
     };
@@ -120,6 +120,11 @@
 
   function members(team) {
     return teamDetails(team).map((member) => member.name);
+  }
+
+  function taskSignature(task) {
+    const sorted = (items) => (Array.isArray(items) ? items : []).map(String).sort();
+    return JSON.stringify([task.type || '', task.title || '', sorted(task.reqIds), sorted(task.frameBases)]);
   }
 
   function specialtyMatches(specialty, type) {
@@ -195,7 +200,7 @@
       if (!base) return;
       drafts.push({
         id: '', title: `Chờ xác nhận: ${base}`, type: 'pending', complexity: 'S', reqIds: [], frameBases: [base],
-        owner: '', days: 0, est: { o: 0, m: 0, p: 0 }, risk: 'Low', model: 'Haiku', effort: 'LOW',
+        dependsOn: [], owner: '', days: 0, est: { o: 0, m: 0, p: 0 }, risk: 'Low', model: 'Haiku', effort: 'LOW',
         note: '', locked: false, statesCount: 0
       });
     });
@@ -214,20 +219,128 @@
     })()];
     const integrationTitles = new Set(integrations.map((task) => task.title));
     const tasks = [...regularLocked, ...fresh.filter((task) => !integrationTitles.has(task.title)), ...integrations];
-    const ids = new Set(lockedTasks.map((task) => task.id).filter(Boolean));
-    let nextId = lockedTasks.reduce((highest, task) => {
+    const previousBySignature = new Map();
+    previous.forEach((task) => {
+      if (!task || !task.id) return;
+      const key = taskSignature(task);
+      if (!previousBySignature.has(key)) previousBySignature.set(key, task);
+    });
+    const reservedIds = new Set(previous.map((task) => task && task.id).filter(Boolean).map(String));
+    const assignedIds = new Set(lockedTasks.map((task) => String(task.id || '')).filter(Boolean));
+    let nextId = previous.reduce((highest, task) => {
       const match = String(task.id || '').match(/^T(\d+)$/);
       return match ? Math.max(highest, Number(match[1])) : highest;
     }, 0) + 1;
     tasks.forEach((task) => {
-      if (task.locked) return;
-      while (ids.has(`T${nextId}`)) nextId += 1;
+      if (task.locked && task.id) return;
+      const previousTask = previousBySignature.get(taskSignature(task));
+      if (previousTask && previousTask.id && !assignedIds.has(String(previousTask.id))) {
+        task.id = String(previousTask.id);
+        if (Array.isArray(previousTask.dependsOn)) task.dependsOn = previousTask.dependsOn.slice();
+        assignedIds.add(task.id);
+        return;
+      }
+      while (reservedIds.has(`T${nextId}`) || assignedIds.has(`T${nextId}`)) nextId += 1;
       task.id = `T${nextId}`;
-      ids.add(task.id);
+      reservedIds.add(task.id);
+      assignedIds.add(task.id);
       nextId += 1;
     });
+    const integration = tasks.find((task) => task.type === 'integration');
+    if (integration && (!integration.locked || !Array.isArray(integration.dependsOn))) {
+      integration.dependsOn = tasks.filter((task) => task.id !== integration.id && task.type !== 'pending').map((task) => task.id);
+    }
     assignOwners(tasks, lockedTasks, team);
     return tasks;
+  }
+
+  function criticalPath(tasks) {
+    const allTasks = Array.isArray(tasks) ? tasks.filter((task) => task && typeof task === 'object') : [];
+    const allById = new Map();
+    for (const task of allTasks) {
+      const id = String(task.id || '');
+      if (!id) return { duration: 0, path: [], items: [], error: 'Task chưa có ID' };
+      if (allById.has(id)) return { duration: 0, path: [], items: [], error: `Trùng ID task ${id}` };
+      allById.set(id, task);
+    }
+    const nodes = allTasks.filter((task) => task.type !== 'pending');
+    const byId = new Map(nodes.map((task) => [String(task.id), task]));
+    const dependencies = new Map();
+    const successors = new Map(nodes.map((task) => [String(task.id), []]));
+    const indegree = new Map(nodes.map((task) => [String(task.id), 0]));
+    for (const task of nodes) {
+      const id = String(task.id);
+      const deps = Array.from(new Set((Array.isArray(task.dependsOn) ? task.dependsOn : []).map(String)));
+      for (const dependencyId of deps) {
+        if (dependencyId === id) return { duration: 0, path: [], items: [], error: `Task ${id} không thể phụ thuộc vào chính nó` };
+        const dependency = allById.get(dependencyId);
+        if (!dependency) return { duration: 0, path: [], items: [], error: `Không tìm thấy task phụ thuộc ${dependencyId}` };
+        if (dependency.type === 'pending') return { duration: 0, path: [], items: [], error: `Không thể phụ thuộc vào task chờ xác nhận ${dependencyId}` };
+        successors.get(dependencyId).push(id);
+        indegree.set(id, indegree.get(id) + 1);
+      }
+      dependencies.set(id, deps);
+    }
+
+    const queue = nodes.filter((task) => indegree.get(String(task.id)) === 0).map((task) => String(task.id));
+    const order = [];
+    for (let index = 0; index < queue.length; index += 1) {
+      const id = queue[index];
+      order.push(id);
+      successors.get(id).forEach((next) => {
+        indegree.set(next, indegree.get(next) - 1);
+        if (indegree.get(next) === 0) queue.push(next);
+      });
+    }
+    if (order.length !== nodes.length) return { duration: 0, path: [], items: [], error: 'Có vòng lặp trong quan hệ phụ thuộc' };
+
+    const durationFor = (task) => {
+      const days = Number(task.days);
+      return Number.isFinite(days) ? Math.max(0, days) : 0;
+    };
+    const earliestStart = new Map();
+    const earliestFinish = new Map();
+    const predecessor = new Map();
+    order.forEach((id) => {
+      let start = 0;
+      let previousId = null;
+      dependencies.get(id).forEach((dependencyId) => {
+        const finish = earliestFinish.get(dependencyId) || 0;
+        if (finish > start) {
+          start = finish;
+          previousId = dependencyId;
+        }
+      });
+      earliestStart.set(id, start);
+      earliestFinish.set(id, start + durationFor(byId.get(id)));
+      if (previousId) predecessor.set(id, previousId);
+    });
+    const duration = Math.max(0, ...earliestFinish.values());
+    const latestStart = new Map();
+    const latestFinish = new Map();
+    order.slice().reverse().forEach((id) => {
+      const nextTasks = successors.get(id);
+      const finish = nextTasks.length ? Math.min(...nextTasks.map((next) => latestStart.get(next))) : duration;
+      latestFinish.set(id, finish);
+      latestStart.set(id, finish - durationFor(byId.get(id)));
+    });
+    const endId = order.find((id) => earliestFinish.get(id) === duration);
+    const path = [];
+    for (let id = endId; id; id = predecessor.get(id)) path.unshift(id);
+    const items = nodes.map((task) => {
+      const id = String(task.id);
+      const slack = Math.max(0, Math.round((latestStart.get(id) - earliestStart.get(id)) * 100) / 100);
+      return {
+        id,
+        earliestStart: earliestStart.get(id),
+        earliestFinish: earliestFinish.get(id),
+        latestStart: latestStart.get(id),
+        latestFinish: latestFinish.get(id),
+        slack,
+        critical: slack < 0.01
+      };
+    });
+    return { duration, path, items, error: '' };
   }
 
   function utcDay(value) {
@@ -275,7 +388,7 @@
     return { total, buffer: round05(rawBuffer), byOwner, workdaysLeft, capacity, verdict };
   }
 
-  const api = { DEFAULT_FACTORS, build, estimate, summary, members };
+  const api = { DEFAULT_FACTORS, build, estimate, summary, members, criticalPath };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TPEstimate = api;
 })(typeof self !== 'undefined' ? self : this);
