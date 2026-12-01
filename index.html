@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Task Planner</title>
+  <title>Task Planner V7</title>
   <link rel="stylesheet" href="ui.css">
 </head>
 <body>
   <header class="app-header">
-    <a class="brand" href="#" aria-label="Task Planner - đầu trang">Task Planner</a>
+    <a class="brand" href="#" aria-label="Task Planner V7 - đầu trang">Task Planner V7</a>
     <label class="project-field" for="project">
       <span>Tên dự án</span>
       <input id="project" type="text" autocomplete="off" placeholder="Tên dự án">
@@ -47,7 +47,7 @@
   <main class="app-main">
     <section class="step-panel" data-panel="1" aria-labelledby="step1Title">
       <div class="panel-heading">
-        <h1 id="step1Title">Tài liệu yêu cầu</h1>
+        <h1 id="step1Title" tabindex="-1">Tài liệu yêu cầu</h1>
         <p>Thêm tài liệu, thông tin Figma và nhóm làm để bắt đầu.</p>
       </div>
 
@@ -55,6 +55,8 @@
         <p id="dropTitle">Kéo thả file vào đây hoặc</p>
         <label class="button button-secondary" for="fileInput">Chọn file</label>
         <input id="fileInput" class="visually-hidden" type="file" multiple accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.pptx,.ppt,.md,.txt,.json,.html,.htm">
+        <span class="muted">Hoặc bắt đầu bằng dự án mẫu</span>
+        <button id="loadSample" class="button button-primary" type="button">Dùng bộ mẫu</button>
         <p id="fileHelp" class="muted">PDF, Word, Excel, PowerPoint, Markdown, TXT, CSV, JSON</p>
       </div>
       <ul id="fileList" class="file-list" aria-label="Tài liệu đã thêm"></ul>
@@ -103,7 +105,7 @@
 
     <section class="step-panel" data-panel="2" aria-labelledby="step2Title" hidden>
       <div class="panel-heading">
-        <h1 id="step2Title">Đối chiếu yêu cầu và màn Figma</h1>
+        <h1 id="step2Title" tabindex="-1">Đối chiếu yêu cầu và màn Figma</h1>
         <p>Rà soát phần đã có, phần còn thiếu và câu hỏi cần xác nhận.</p>
       </div>
       <div id="matrixFilters" class="filter-chips" role="group" aria-label="Lọc trạng thái">
@@ -143,7 +145,7 @@
 
     <section class="step-panel" data-panel="3" aria-labelledby="step3Title" hidden>
       <div class="panel-heading">
-        <h1 id="step3Title">Task &amp; Estimate</h1>
+        <h1 id="step3Title" tabindex="-1">Task &amp; Estimate</h1>
         <p id="taskSummary">Chưa có task để ước lượng.</p>
       </div>
       <div class="table-scroll">
@@ -178,6 +180,7 @@
   <script src="compare.js"></script>
   <script src="estimate.js"></script>
   <script src="export.js"></script>
+  <script src="state.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 {
-  "name": "Task Planner",
+  "name": "Task Planner V7",
   "short_name": "Task Planner",
-  "description": "Offline-first task planning intake with adaptive skill routing.",
+  "description": "Biến tài liệu và Figma thành kế hoạch công việc ngay trong trình duyệt.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

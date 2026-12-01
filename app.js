@@ -1,7 +1,8 @@
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'taskPlannerV6';
+  const STORAGE_KEY = TPState.STORAGE_KEY;
+  const LEGACY_STORAGE_KEY = TPState.LEGACY_STORAGE_KEY;
   const figmaTokenKey = 'taskPlannerV6.figmaToken';
   const inputKeys = ['project', 'pasted', 'figmaUrl', 'figmaRaw', 'deadline', 'team'];
   const statusLabels = {
@@ -20,53 +21,19 @@
     pending: 'Chờ xác nhận'
   };
 
-  function defaultState() {
-    return {
-      version: 6,
-      project: '',
-      deadline: '',
-      team: '',
-      sources: [],
-      pasted: '',
-      figmaUrl: '',
-      figmaRaw: '',
-      frames: [],
-      reqs: [],
-      matrix: [],
-      questions: [],
-      tasks: [],
-      factors: {}
-    };
-  }
-
-  function normalizeState(data) {
-    if (!data || typeof data !== 'object' || Array.isArray(data) || data.version !== 6) throw new Error('invalid project');
-    const normalized = defaultState();
-    Object.keys(normalized).forEach((key) => {
-      if (Object.prototype.hasOwnProperty.call(data, key)) normalized[key] = data[key];
-    });
-    ['project', 'deadline', 'team', 'pasted', 'figmaUrl', 'figmaRaw'].forEach((key) => {
-      if (typeof normalized[key] !== 'string') normalized[key] = '';
-    });
-    ['sources', 'frames', 'reqs', 'matrix', 'tasks'].forEach((key) => {
-      normalized[key] = Array.isArray(normalized[key])
-        ? normalized[key].filter((item) => item && typeof item === 'object' && !Array.isArray(item))
-        : [];
-    });
-    normalized.questions = Array.isArray(normalized.questions)
-      ? normalized.questions.filter((item) => typeof item === 'string')
-      : [];
-    if (!normalized.factors || typeof normalized.factors !== 'object' || Array.isArray(normalized.factors)) normalized.factors = {};
-    return normalized;
-  }
+  let stateStorageKey = STORAGE_KEY;
+  let migrationNotice = '';
 
   function load() {
+    let loaded;
     try {
-      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
-      return normalizeState(stored);
+      loaded = TPState.migrate(localStorage);
     } catch (_) {
-      return defaultState();
+      loaded = TPState.migrate(null);
     }
+    stateStorageKey = loaded.storageKey;
+    migrationNotice = loaded.notice;
+    return loaded.state;
   }
 
   let state = load();
@@ -87,10 +54,26 @@
 
   function persistNow() {
     clearTimeout(saveTimer);
+    const serialized = JSON.stringify(state);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(stateStorageKey, serialized);
     } catch (error) {
       const quota = error && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED');
+      if (quota && stateStorageKey === STORAGE_KEY) {
+        try {
+          if (localStorage.getItem(LEGACY_STORAGE_KEY) !== null) {
+            localStorage.setItem(LEGACY_STORAGE_KEY, serialized);
+            if (localStorage.getItem(LEGACY_STORAGE_KEY) === serialized) {
+              localStorage.removeItem(STORAGE_KEY);
+              stateStorageKey = LEGACY_STORAGE_KEY;
+              migrationNotice = 'Bộ nhớ đầy; project V7 được lưu lại trên khóa V6 để giữ thay đổi mới.';
+              updateStorageSummary();
+              showToast(migrationNotice);
+              return;
+            }
+          }
+        } catch (_) {}
+      }
       showToast(quota ? 'Không đủ dung lượng lưu dự án; hãy xuất JSON hoặc bớt tài liệu.' : 'Không lưu được dự án trên máy này.');
     }
   }
@@ -102,11 +85,18 @@
   }
 
   function updateStorageSummary() {
-    const bytes = new Blob([JSON.stringify(state)]).size;
-    const size = bytes >= 1024 * 1024
+    const format = (bytes) => bytes >= 1024 * 1024
       ? `${(bytes / (1024 * 1024)).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} MB`
       : `${(bytes / 1024).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} KB`;
-    byId('storageSummary').textContent = `Dữ liệu dự án khoảng ${size} · lưu trên máy`;
+    const bytes = new Blob([JSON.stringify(state)]).size;
+    let backupBytes = 0;
+    if (stateStorageKey === STORAGE_KEY) {
+      try {
+        const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (legacy) backupBytes = new Blob([legacy]).size;
+      } catch (_) {}
+    }
+    byId('storageSummary').textContent = `Dữ liệu dự án khoảng ${format(bytes)}${backupBytes ? ` · bản V6 dự phòng ${format(backupBytes)}` : ''} · lưu trên máy`;
   }
 
   function syncInputs() {
@@ -119,7 +109,7 @@
     return state.tasks.length > 0;
   }
 
-  function go(step) {
+  function go(step, moveFocus = false) {
     const next = Number(step);
     if (![1, 2, 3].includes(next)) return;
     if (next > 1) recomputeNow();
@@ -130,6 +120,7 @@
       if (Number(button.dataset.step) === next) button.setAttribute('aria-current', 'step');
       else button.removeAttribute('aria-current');
     });
+    if (moveFocus) byId(`step${next}Title`).focus();
     try { sessionStorage.setItem('taskPlannerV6.step', String(next)); } catch (_) {}
   }
 
@@ -779,6 +770,42 @@
     }
   }
 
+  async function loadSample(button) {
+    const hasEditedTasks = state.tasks.some((task) => task.type !== 'integration' || task.locked || task.daysEdited || task.owner || task.note || task.title !== 'Ghép nối & kiểm thử');
+    const hasInputs = state.sources.length || state.pasted.trim() || state.figmaUrl.trim() || state.figmaRaw.trim() || state.reqs.length || state.matrix.length || hasEditedTasks;
+    if (hasInputs && !confirm('Thay dữ liệu đầu vào, đối chiếu và task hiện tại bằng bộ mẫu? Tên dự án, hạn chót, nhóm và hệ số estimate sẽ được giữ lại.')) return;
+    button.disabled = true;
+    try {
+      const paths = ['./samples/URD-mau.md', './samples/figma-danh-sach.txt'];
+      const responses = await Promise.all(paths.map((path) => fetch(path)));
+      if (responses.some((response) => !response.ok)) throw new Error('Không tải được file mẫu');
+      const [urdText, figmaText] = await Promise.all(responses.map((response) => response.text()));
+      const sampleFile = new File([urdText], 'URD-mau.md', { type: 'text/markdown' });
+
+      state.sources = [];
+      state.pasted = '';
+      state.figmaUrl = '';
+      state.figmaRaw = figmaText;
+      state.frames = [];
+      state.reqs = [];
+      state.matrix = [];
+      state.questions = [];
+      state.tasks = [];
+      activeFilter = 'all';
+      byId('fileInput').value = '';
+      byId('aiResult').value = '';
+      syncInputs();
+      showAiErrors([]);
+      await addFiles([sampleFile]);
+      go(2, true);
+      showToast('Đã nạp bộ mẫu. Bạn có thể sửa dữ liệu trước khi tiếp tục.');
+    } catch (_) {
+      showToast('Không tải được bộ mẫu; dự án hiện tại vẫn được giữ.');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   function download(filename, content, type) {
     const url = URL.createObjectURL(new Blob([content], { type }));
     const link = document.createElement('a');
@@ -969,8 +996,8 @@
   }
 
   function bindEvents() {
-    document.querySelectorAll('[data-step]').forEach((button) => button.addEventListener('click', () => go(button.dataset.step)));
-    document.querySelectorAll('[data-go]').forEach((button) => button.addEventListener('click', () => go(button.dataset.go)));
+    document.querySelectorAll('[data-step]').forEach((button) => button.addEventListener('click', () => go(button.dataset.step, true)));
+    document.querySelectorAll('[data-go]').forEach((button) => button.addEventListener('click', () => go(button.dataset.go, true)));
     document.querySelectorAll('[data-filter]').forEach((button) => button.addEventListener('click', () => {
       activeFilter = button.dataset.filter;
       renderMatrix();
@@ -995,16 +1022,18 @@
       void addFiles(event.dataTransfer.files);
     });
 
+    byId('loadSample').addEventListener('click', (event) => void loadSample(event.currentTarget));
+
     byId('newProject').addEventListener('click', () => {
       if (!confirm('Xoá dự án hiện tại và bắt đầu mới?')) return;
-      state = defaultState();
+      state = TPState.defaultState();
       activeFilter = 'all';
       fileInput.value = '';
       byId('aiResult').value = '';
       showAiErrors([]);
       syncInputs();
       recomputeNow();
-      go(1);
+      go(1, true);
       persistNow();
     });
 
@@ -1017,12 +1046,12 @@
       if (!file) return;
       try {
         const imported = JSON.parse(await file.text());
-        state = normalizeState(imported);
+        state = TPState.normalize(imported);
         syncInputs();
         showAiErrors([]);
         recomputeNow();
       } catch (_) {
-        alert('File không phải dữ liệu Task Planner V6');
+        alert('File không phải dữ liệu Task Planner V6/V7');
       } finally {
         event.target.value = '';
       }
@@ -1059,5 +1088,6 @@
     recomputeNow();
     go(1);
   }
+  if (migrationNotice) showToast(migrationNotice);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 })();

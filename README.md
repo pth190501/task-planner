@@ -1,6 +1,8 @@
-# Task Planner V6
+# Task Planner V7
 
 Công cụ chạy trong trình duyệt để biến tài liệu và Figma thành kế hoạch công việc, không cần backend.
+
+Có thể chọn **Dùng bộ mẫu** ở bước Tài liệu để xem nhanh toàn bộ luồng. Khi mở lần đầu, dữ liệu V6 được chuyển sang V7 và giữ lại bản V6 dự phòng; token Figma vẫn ở khóa localStorage riêng hiện có.
 
 ## Luồng 3 bước
 
@@ -65,6 +67,7 @@ Giao diện hiển thị dung lượng ước tính của project đang lưu. N�
 
 ## Checklist kiểm tay
 
+- [ ] Chọn **Dùng bộ mẫu**; URD và danh sách Figma được nạp, rồi bước Đối chiếu hiện 7 màn (5 màn gốc, 4 trạng thái).
 - [ ] Thả samples/URD-mau.md và samples/tasklist-mau.csv; cả hai hiện Đã đọc.
 - [ ] Thả một PDF và một DOCX thật; nội dung đọc được và nút Xem có phần xem trước.
 - [ ] Dán samples/figma-danh-sach.txt; hiện Đã nhận 7 màn (5 màn gốc, 4 trạng thái).
