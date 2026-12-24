@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
-const TPEstimate = require('../estimate.js');
-const TPCompare = require('../compare.js');
-const TPFigma = require('../figma.js');
+const TPEstimate = require('../src/modules/planning/estimate.js');
+const TPCompare = require('../src/modules/comparison/compare.js');
+const TPFigma = require('../src/modules/figma/figma.js');
 
 const reqs = [
   { id: 'R1', title: 'Đăng nhập OTP', text: 'Người dùng đăng nhập bằng OTP.', ref: 'URD.pdf · trang 1' },
@@ -30,9 +30,18 @@ assert.equal(rebuilt.filter((task) => task.title === 'Màn Login').length, 1);
 
 assert.equal(TPEstimate.summary(tasks, '2026-12-07', 'An\nHải', '2026-12-01').workdaysLeft, 4);
 assert.equal(TPEstimate.summary(tasks, '2026-12-07', 'An\nHải', '2026-12-01', { focusFactor: 0.5 }).capacity, 4);
-const loads = TPEstimate.members('An - API\nHải - UIKit').map((owner) => tasks.filter((task) => task.owner === owner && task.type !== 'pending').reduce((sum, task) => sum + task.days, 0));
-const largest = Math.max(...tasks.filter((task) => task.type !== 'pending').map((task) => task.days));
-assert.ok(Math.abs(loads[0] - loads[1]) <= largest);
+assert.ok(tasks.filter(t => t.type.startsWith('screen')).every(t => t.owner === 'Hải'));
+const balanced = TPEstimate.build(reqs,screens,matrix,[],{},'An - Dev\nHải - Dev');
+const loads = ['An','Hải'].map(name => balanced.filter(t => t.owner === name).reduce((sum,t) => sum+t.days,0));
+assert.ok(Math.abs(loads[0]-loads[1]) <= Math.max(...balanced.map(t => t.days)));
+assert.ok(TPEstimate.build(reqs,screens,matrix,[],{},'Bình - QC').every(t => !t.owner));
+
+const chain = [1,2,3].map(i => ({id:'T'+i,days:5,owner:'ABCD'[i-1],dependsOn:i>1?['T'+(i-1)]:[]}));
+const deadline = TPEstimate.summary(chain,'2026-12-14','A\nB\nC\nD','2026-12-01');
+assert.equal(deadline.workdaysLeft,9);
+assert.equal(deadline.capacity,25.2);
+assert.match(deadline.verdict,/Không kịp/);
+assert.ok(deadline.finishDate > '2026-12-14');
 
 const schedule = TPEstimate.criticalPath([
   { id: 'T1', days: 2, dependsOn: [] },
@@ -61,5 +70,18 @@ assert.equal(rebuiltWithNewTask.find((task) => task.title === 'Màn Login').id, 
 const linkedPrevious = tasks.map((task) => task.title === 'Màn Home' ? { ...task, dependsOn: ['T1'] } : task);
 const rebuiltLink = TPEstimate.build(addedReqs, addedScreens, addedMatrix, linkedPrevious, TPEstimate.DEFAULT_FACTORS, 'An - API\nHải - UIKit');
 assert.deepEqual(rebuiltLink.find((task) => task.title === 'Màn Home').dependsOn, ['T1']);
+
+
+const apiReq = [{id:'R5',title:'Gửi góp ý',text:'POST /feedback'}];
+const variants = [{base:'Gửi góp ý iOS'},{base:'Gửi góp ý Android'}];
+const linked = variants.map(s => ({reqId:'R5',frameBase:s.base,status:'matched'}));
+const combined = TPEstimate.build(apiReq,variants,linked,[],{},'An - Dev');
+assert.equal(combined.filter(t=>t.type==='api').length,1);
+const apiId = combined.find(t=>t.type==='api').id;
+assert(combined.filter(t=>t.type==='screen-new').every(t=>t.dependsOn.includes(apiId)));
+const resource = TPEstimate.summary([{id:'T1',days:1,owner:'An'},{id:'T2',days:1,owner:'An'}],
+  '2026-12-04','An - Dev','2026-12-01',{focusFactor:1},{holidays:'2026-12-02',leave:'An 2026-12-03'});
+assert.equal(resource.finishDate,'2026-12-07');
+assert.match(resource.verdict,/Không kịp/);
 
 console.log('estimate ok');

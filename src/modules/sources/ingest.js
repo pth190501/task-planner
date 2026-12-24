@@ -84,7 +84,10 @@
     const pdf = await task.promise;
     const pageCount = pdf.numPages;
     const pages = [];
-    let totalLength = 0;
+    const unread = [];
+    const links = new Set();
+    let images = 0;
+    const imageOps = new Set(['paintImageXObject','paintInlineImageXObject','paintImageMaskXObject','paintImageXObjectRepeat'].map(key => pdfjs.OPS[key]));
     for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
@@ -94,18 +97,21 @@
         pageText += item.hasEOL ? '\n' : ' ';
       });
       pageText = pageText.trim();
-      totalLength += pageText.length;
+      if (!pageText) unread.push(pageNumber);
+      const ops = await page.getOperatorList();
+      images += ops.fnArray.filter(op => imageOps.has(op)).length;
+      for (const note of await page.getAnnotations()) if (note.url) links.add(note.url);
       pages.push(`[Trang ${pageNumber}]\n${pageText}`);
       if (typeof onProgress === 'function') onProgress({ loaded: pageNumber, total: pageCount });
     }
     if (typeof pdf.destroy === 'function') await pdf.destroy();
-    const needsOcr = pageCount > 0 && totalLength / pageCount < 20;
+    const needsOcr = pageCount > 0 && unread.length === pageCount;
     return {
       kind: 'pdf',
       text: pages.join('\n\n'),
-      meta: { pages: pageCount },
+      meta: { pages: pageCount, images, links:[...links], unread },
       status: needsOcr ? 'needs-ocr' : 'ok',
-      warning: needsOcr ? 'PDF scan, hãy dán nội dung tay' : ''
+      warning: unread.length ? 'Trang chưa đọc được chữ: '+unread.join(', ')+'. Cần kiểm tra ảnh hoặc OCR.' : ''
     };
   }
 
@@ -113,7 +119,10 @@
     await loadScript(mammothUrl);
     if (!root.mammoth) throw new Error('Không tìm thấy mammoth');
     const result = await root.mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
-    return { kind: 'docx', text: htmlToText(result.value || ''), meta: {}, status: 'ok', warning: '' };
+    const doc = new DOMParser().parseFromString(result.value || '', 'text/html');
+    const meta = { tables: doc.querySelectorAll('table').length, images: doc.images.length,
+      links: Array.from(doc.links, link => link.getAttribute('href')) };
+    return { kind: 'docx', text: htmlToText(result.value || ''), meta, status: 'ok', warning: '' };
   }
 
   async function readWorkbook(file) {
@@ -121,8 +130,8 @@
     if (!root.XLSX) throw new Error('Không tìm thấy SheetJS');
     const workbook = root.XLSX.read(await file.arrayBuffer());
     const sheets = workbook.SheetNames.map((name) => {
-      const csv = root.XLSX.utils.sheet_to_csv(workbook.Sheets[name], { FS: ' | ' });
-      const rows = csv.split(/\r?\n/).filter((line) => line.trim());
+      const rows = root.XLSX.utils.sheet_to_json(workbook.Sheets[name], {header:1,raw:false,defval:'',blankrows:false})
+        .map(cells => cells.map(cell => String(cell).replace(/\r?\n/g,' ')).join(' | '));
       return `## Sheet: ${name}${rows.length ? `\n${rows.join('\n')}` : ''}`;
     });
     return { kind: 'xlsx', text: sheets.join('\n\n'), meta: { sheets: workbook.SheetNames.length }, status: 'ok', warning: '' };
@@ -139,11 +148,13 @@
     const contents = await Promise.all(slides.map(async (slide) => {
       const xmlText = await zip.file(slide.path).async('string');
       const xml = new DOMParser().parseFromString(xmlText, 'application/xml');
-      const nodes = Array.from(xml.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/main', 't'));
-      const text = nodes.map((node) => node.textContent || '').filter(Boolean).join(' ');
+      const ns = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+      const text = Array.from(xml.getElementsByTagNameNS(ns,'p'), para =>
+        Array.from(para.getElementsByTagNameNS(ns,'t'), node => node.textContent || '').join('')
+      ).filter(Boolean).join('\n');
       return `[Slide ${slide.number}]${text ? `\n${text}` : ''}`;
     }));
-    return { kind: 'pptx', text: contents.join('\n\n'), meta: { slides: slides.length }, status: 'ok', warning: '' };
+    return { kind: 'pptx', text: contents.join('\n\n'), meta: { slides: slides.length, images:Object.keys(zip.files).filter(path => /^ppt\/media\/.*\.(png|jpe?g|gif|svg|webp)$/i.test(path)).length }, status: 'ok', warning: '' };
   }
 
   async function readPlainText(file, extension) {
@@ -175,5 +186,5 @@
     }
   }
 
-  root.TPIngest = { readFile };
+  root.TPIngest = { readFile, loadWorkbook: () => loadScript(xlsxUrl) };
 })(typeof self !== 'undefined' ? self : this);

@@ -42,16 +42,25 @@
   function fromRest(data) {
     const frames = [];
     const pages = data.document && Array.isArray(data.document.children) ? data.document.children : [];
-    const add = (node, pageName) => {
+    const add = (node, pageName, section = "") => {
       const frame = makeFrame(node.name, node.id, pageName, countDescendants(node), frames.length + 1);
-      if (frame) frames.push(frame);
+      if (frame) {
+        frame.section = section;
+        frame.labels = [];
+        const collect = item => {
+          if (item.characters) frame.labels.push(item.characters);
+          item.children?.forEach(collect);
+        };
+        collect(node);
+        frames.push(frame);
+      }
     };
     pages.forEach((page) => {
       if (page.type !== 'CANVAS' || skippedPages.test(String(page.name || ''))) return;
       (Array.isArray(page.children) ? page.children : []).forEach((child) => {
         if (allowedNodes.has(child.type)) add(child, page.name);
         else if (child.type === 'SECTION' && Array.isArray(child.children)) {
-          child.children.filter((node) => node.type === 'FRAME').forEach((node) => add(node, page.name));
+          child.children.filter((node) => node.type === 'FRAME').forEach((node) => add(node, page.name, child.name));
         }
       });
     });
@@ -62,9 +71,10 @@
     const items = Array.isArray(data) ? data : Array.isArray(data.frames) ? data.frames : [];
     const frames = [];
     items.forEach((item) => {
+      if (typeof item === 'string') item = {name:item};
       if (!item || typeof item.name !== 'string') return;
       const frame = makeFrame(item.name, item.id, item.page, item.nodeCount, frames.length + 1);
-      if (frame) frames.push(frame);
+      if (frame) frames.push({...frame,labels:Array.isArray(item.labels) ? item.labels.map(String) : [],section:item.section || ''});
     });
     return frames;
   }
@@ -122,6 +132,7 @@
       const line = rawLine.trim();
       if (!line || line.startsWith('#') || line.startsWith('//')) return;
       const name = line.replace(/^[-*+•]\s+/, '').trim();
+      if (/^https?:\/\//i.test(name)) throw new Error('Dán URL vào ô Link file Figma, không dùng làm tên màn.');
       const frame = makeFrame(name, '', '', 0, frames.length + 1);
       if (frame) frames.push(frame);
     });
@@ -155,10 +166,10 @@
       const split = splitName(frame.name);
       const base = String(frame.base || split.base).trim();
       const page = String(frame.page || '');
-      const key = `${norm(base)}\u0000${page}`;
+      const key = frame.screenId || `${norm(base)}\u0000${page}`;
       let item = grouped.get(key);
       if (!item) {
-        item = { base, page, names: [], states: [], nodeCount: 0 };
+        item = { base, page, screenId: frame.screenId, title: frame.title, labels: frame.labels, names: [], states: [], nodeCount: 0 };
         grouped.set(key, item);
       }
       if (!item.names.includes(frame.name)) item.names.push(frame.name);

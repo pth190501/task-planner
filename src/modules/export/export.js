@@ -53,12 +53,70 @@
     return Array.isArray(state && state.reqs) ? state.reqs : [];
   }
 
+  function designLinks(state) {
+    return (state.figmaSources || [{url:state.figmaUrl}]).filter(d => d.url)
+      .map(d => '- '+(d.label || 'Figma')+' '+(d.platform || '')+' '+d.url);
+  }
+
+  function flow(state) {
+    const clean = s => String(s || 'Chờ BA').replace(/[^\p{L}\p{N} .,!?_-]/gu,' ');
+    const lines = ['flowchart TD'];
+    (state.rules || []).filter(r => !r.stale).forEach((r,i) => {
+      const req = state.reqs.find(q => q.id === r.reqId);
+      const parent = 'R'+(req ? state.reqs.indexOf(req) : 'Context');
+      lines.push('  '+parent+'["'+clean(req?.title || 'Điều kiện chung')+'"] --> C'+i+'{"'+clean(r.condition)+'"}');
+      lines.push('  C'+i+' --> O'+i+'["'+clean(r.outcome)+'"]');
+    });
+    return lines.join('\n');
+  }
+
+  function report(state,summary) {
+    const scenarios = summary.scenarios || [];
+    return {
+      'Tổng quan':[{project:state.project,deadline:state.deadline,verdict:summary.verdict,total:summary.total,
+        early:scenarios[0]?.finishDate,likely:summary.finishDate,late:scenarios[2]?.finishDate}],
+      'Yêu cầu':state.reqs.map(({id,title,text,ref,excluded}) => ({id,title,text,ref,excluded:!!excluded})),
+      'Chưa gán':state.unassigned,
+      'Quy tắc':state.rules,
+      'API và lỗi':state.rules.filter(r => ['API','Lỗi'].includes(r.kind)),
+      'Figma':state.matrix.map(row => {
+        const f = state.frames.find(x => x.base === row.frameBase);
+        return {...row,url:f?.url,node:f?.id,page:f?.page,platform:f?.platform,states:f?.states};
+      }),
+      'BA':state.ba,
+      'Test case':state.cases,
+      'Độ phủ':TPQuality.coverage(state),
+      'Lần chạy':state.runs,
+      'Kế hoạch':state.tasks.map(t => ({...t,...t.est,est:undefined,blockedBy:state.ba.filter(q => q.taskId === t.id && q.status !== 'Đã trả lời').map(q => q.id)})),
+      'Lịch':scenarios.flatMap((s,i) => s.rows.map(r => ({scenario:['Sớm','Dự kiến','Muộn'][i],...r})))
+    };
+  }
+
+  function workbook(state,summary,xlsx) {
+    const book = xlsx.utils.book_new();
+    for (const [name,rows] of Object.entries(report(state,summary))) {
+      const fields = [...new Set(rows.flatMap(row => Object.keys(row)))].filter(k => k !== 'key');
+      const values = [fields.length ? fields : ['Chưa có dữ liệu']];
+      for (const row of rows) {
+        const cells = fields.map(k => Array.isArray(row[k]) ? row[k].join(', ') : row[k] ?? '');
+        if (cells.some(v => String(v).length > 32767)) throw Error('Ô quá dài trong '+name+'. Hãy xuất thêm JSON.');
+        values.push(cells);
+      }
+      const sheet = xlsx.utils.aoa_to_sheet(values);
+      sheet['!cols'] = fields.map(k => ({wch:['text','steps','expected','condition','outcome','title','ref'].includes(k) ? 55 : 22}));
+      if (sheet['!ref']) sheet['!autofilter'] = {ref:sheet['!ref']};
+      xlsx.utils.book_append_sheet(book,sheet,name);
+    }
+    return xlsx.write(book,{type:'array',bookType:'xlsx'});
+  }
+
   function markdown(state, summary, today, schedule) {
     const reqs = reqList(state);
     const reqById = new Map(reqs.map((req) => [req.id, req]));
     const sources = Array.isArray(state.sources) ? state.sources : [];
     const matrix = Array.isArray(state.matrix) ? state.matrix : [];
-    const questions = Array.isArray(state.questions) ? state.questions : [];
+    const questions = state.ba?.length ? state.ba.filter(q => q.status !== 'Đã trả lời').map(q => q.text)
+      : Array.isArray(state.questions) ? state.questions : [];
     const tasks = Array.isArray(state.tasks) ? state.tasks : [];
     const lines = [
       '# ' + value(state.project || 'Task Planner'),
@@ -67,7 +125,7 @@
       '',
       '## Nguồn',
       ...(sources.length ? sources.map((source) => '- ' + cell(source.name) + ' — ' + cell(statusLabels[source.status] || source.warning || source.status)) : ['- Chưa có tài liệu']),
-      state.figmaUrl ? '- Figma: ' + cell(state.figmaUrl) : '- Chưa có link Figma',
+      ...designLinks(state),
       '',
       '## Đối chiếu',
       '| Yêu cầu | Nguồn | Màn | Figma page/node/state | Trạng thái | Cách/điểm | Ghi chú |',
@@ -102,6 +160,14 @@
       '- Theo người:',
       ...Object.entries(summary && summary.byOwner || {}).map(([owner, days]) => '  - ' + cell(owner) + ': ' + number(days) + ' ngày')
     ];
+    if (state.version === 9) {
+      lines.push('', '## Phân tích', ...state.reqs.map(r => '### '+r.id+' · '+r.title+' · '+r.ref+'\n\n'+r.text),
+        '', '## Điều kiện và kết quả','| Yêu cầu | Loại | Điều kiện | Kết quả | Nguồn |','|---|---|---|---|---|',
+        ...state.rules.filter(r => !r.stale).map(r => '| '+[r.reqId,r.kind,r.condition,r.outcome,r.ref].map(cell).join(' | ')+' |'),
+        '', '~~~mermaid',flow(state),'~~~','','## Phản hồi BA',
+        ...state.ba.map(q => '- '+[q.text,q.status,q.answer,q.owner,q.due].filter(Boolean).join(' · ')),
+        '', '## Lịch theo người', ...(summary.scenarios?.[1]?.rows || []).map(r => '- '+r.owner+' · '+r.id+' · '+r.startDate+' → '+r.finishDate));
+    }
     return lines.join('\n');
   }
 
@@ -135,8 +201,9 @@
     const implementationTasks = tasks.filter((task) => task.type !== 'pending');
     const pendingTasks = tasks.filter((task) => task.type === 'pending');
     const references = (Array.isArray(state.sources) ? state.sources : []).map((source) => '- ' + (source.name || 'Tài liệu') + ' (' + (statusLabels[source.status] || source.status || '—') + ')');
-    if (state.figmaUrl) references.push('- Figma: ' + state.figmaUrl);
-    const questions = Array.isArray(state.questions) ? state.questions : [];
+    references.push(...designLinks(state));
+    const questions = state.ba?.length ? state.ba.filter(q => q.status !== 'Đã trả lời').map(q => q.text)
+      : Array.isArray(state.questions) ? state.questions : [];
     const plan = [
       '# PLAN — ' + value(state.project || 'Task Planner'),
       '',
@@ -166,6 +233,10 @@
     ].join('\n');
 
     const files = { 'PLAN.md': plan };
+    if (state.version === 9) {
+      files['ANALYSIS.md'] = markdown(state,summary,today,schedule);
+      files['FLOW.mmd'] = flow(state);
+    }
     implementationTasks.forEach((task, index) => {
       const id = String(task.id || 'T' + (index + 1));
       const linkedReqs = (task.reqIds || []).map((reqId) => reqById.get(reqId)).filter(Boolean);
@@ -177,11 +248,11 @@
         value(task.title),
         '',
         '## Yêu cầu gốc',
-        ...(linkedReqs.length ? linkedReqs.map((req) => '### ' + req.id + ' ' + req.title + ' (' + (req.ref || 'không rõ nguồn') + ')\n\n' + (String(req.text || '').slice(0, 1500) || 'Chưa có mô tả.')) : ['Không có yêu cầu liên kết trực tiếp.']),
+        ...(linkedReqs.length ? linkedReqs.map((req) => '### ' + req.id + ' ' + req.title + ' (' + (req.ref || 'không rõ nguồn') + ')\n\n' + (String(req.text || '') || 'Chưa có mô tả.')) : ['Không có yêu cầu liên kết trực tiếp.']),
         '',
         '## Màn Figma',
         ...(linkedFrames.length ? linkedFrames.map((frame) => '- ' + frame.base + (frame.states.length ? ' — trạng thái: ' + frame.states.join(', ') : '') + (frame.names.length ? ' (' + frame.names.join(', ') + ')' : '') + (frame.pages.length ? ' · page: ' + frame.pages.join(', ') : '') + (frame.ids.length ? ' · node: ' + frame.ids.join(', ') : '')) : ['- Không có màn liên kết']),
-        state.figmaUrl ? '- Link: ' + state.figmaUrl : '- Chưa có link Figma',
+        ...designLinks(state),
         '',
         '## Phụ thuộc',
         ...(taskDependencies(task, implementationTasks).length ? taskDependencies(task, implementationTasks).map((dependencyId) => {
@@ -198,15 +269,19 @@
         '- Ngày: ' + number(task.days) + ' · Rủi ro: ' + value(task.risk) + ' · Model/Effort: ' + value(task.model) + '/' + value(task.effort),
         '',
         '## Được chạm',
-        '(agent điền sau khi khảo sát repo)',
+        '- Phạm vi nghiệp vụ · ' + [task.title,...(task.reqIds || []),...(task.frameBases || [])].join(' · '),
+        '- Agent hỗ trợ · '+value(task.agent),
+        '- File nguồn cần xác nhận trong repository đích.',
         '',
         '## Dừng và ghi LOG nếu',
         'Gặp yêu cầu thiếu nguồn, mâu thuẫn hoặc không thể kiểm tra theo kế hoạch.',
         '',
         '## Xong khi',
-        'Hoàn thành yêu cầu, kiểm tra theo task và cập nhật LOG.md.'
+        '- [ ] Hoàn tất '+task.title+' và ghi kết quả vào LOG.md.',
+        ...(state.rules || []).filter(r => !r.stale && (!r.reqId || task.reqIds?.includes(r.reqId))).map(r => '- [ ] '+r.condition+' → '+r.outcome+' ('+r.ref+')'),
+        ...(task.caseIds || []).map(id => '- [ ] Ghi nhận '+id)
       ];
-      files['TASK-' + id + '.md'] = taskLines.join('\n');
+      files['TASK-' + id.replace(/[^a-zA-Z0-9_-]/g,'_') + '.md'] = taskLines.join('\n');
     });
     files['LOG.md'] = [
       '# LOG — ' + value(state.project || 'Task Planner'),
@@ -241,31 +316,7 @@
   }
 
   function aiPrompt(state) {
-    const reqs = reqList(state);
-    const screens = screensFor(state);
-    const matrix = Array.isArray(state.matrix) ? state.matrix.map((row) => ({
-      reqId: row.reqId ?? null, frameBase: row.frameBase ?? null, status: row.status, score: row.score, note: row.note || '', by: row.by
-    })) : [];
-    const createPrompt = (limit, warning) => {
-      const data = {
-        reqs: reqs.map((req) => ({ id: req.id, title: req.title, ref: req.ref, text: String(req.text || '').slice(0, limit) })),
-        screens,
-        matrix
-      };
-      return [
-        warning || '',
-        'Bạn là lead iOS/mobile. Hãy đối chiếu yêu cầu với các màn Figma, phát hiện phần khớp/lệch/thiếu, đề xuất task theo màn hoặc chức năng với cỡ S/M/L, và tạo câu hỏi cần hỏi BA.',
-        'Không bịa thông tin. Nếu thiếu dữ liệu hoặc chưa chắc, ghi rõ và hỏi; không tự suy đoán.',
-        'Trả về đúng một khối JSON, không thêm Markdown hay lời giải thích. Schema:',
-        '{"matrix":[{"reqId":"R1","frameBase":"Login","status":"matched","note":""}],"tasks":[{"title":"","type":"screen-new","complexity":"S","reqIds":["R1"],"frameBases":["Login"],"note":""}],"questions":[""]}',
-        'status chỉ nhận matched, weak, doc-only, figma-only. type chỉ nhận screen-new, screen-update, api, logic, sdk.',
-        'Dữ liệu:',
-        JSON.stringify(data, null, 2)
-      ].filter(Boolean).join('\n\n');
-    };
-    let prompt = createPrompt(300, '');
-    if (prompt.length > 60000) prompt = createPrompt(120, '⚠️ Cảnh báo: Prompt dài hơn 60.000 ký tự; phần text mỗi yêu cầu đã rút từ 300 xuống 120 ký tự.');
-    return prompt;
+    return JSON.stringify({reqs:reqList(state),screens:screensFor(state),matrix:state.matrix});
   }
 
   function extractJson(text) {
@@ -348,7 +399,7 @@
       if (Array.isArray(item)) item.forEach(stripTokens);
       else if (item && typeof item === 'object') {
         Object.keys(item).forEach((key) => {
-          if (/token/i.test(key)) delete item[key];
+          if (/token|api.?key|secret|password|authorization/i.test(key)) delete item[key];
           else stripTokens(item[key]);
         });
       }
@@ -357,7 +408,7 @@
     return copy;
   }
 
-  const api = { markdown, handoffFiles, aiPrompt, applyAi, safeState };
+  const api = { workbook, flow, markdown, handoffFiles, aiPrompt, applyAi, safeState };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TPExport = api;
 })(typeof self !== 'undefined' ? self : this);

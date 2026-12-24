@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const TPFigma = require('../figma.js');
+const TPFigma = require('../src/modules/figma/figma.js');
 
 const rest = {
   document: {

@@ -7,6 +7,7 @@
       'screen-new': { S: 1, M: 2, L: 3.5 },
       'screen-update': { S: 0.5, M: 1, L: 2 },
       api: { S: 0.5, M: 1, L: 2 },
+      qc: { S: 0.5, M: 1, L: 2 },
       logic: { S: 0.5, M: 1, L: 2 },
       sdk: { S: 2, M: 3, L: 5 }
     },
@@ -16,7 +17,7 @@
     focusFactor: 0.7
   };
 
-  const apiPattern = /(api|endpoint|service|request|response|tích hợp hệ thống|backend)/i;
+  const apiPattern = /(\b(?:GET|POST|PATCH|PUT|DELETE)\s+\/|api|endpoint|service|request|response|tích hợp hệ thống|backend)/i;
   const sdkPattern = /(sdk|thư viện|third.?party|ekyc|payment gateway|firebase)/i;
   const updatePattern = /(sửa|cập nhật|chỉnh|update|thay đổi|bổ sung)/i;
   const sensitivePattern = /(thanh toán|payment|otp|đăng nhập|login|bảo mật|token|tiền)/i;
@@ -67,9 +68,8 @@
     return { o, m, p, days };
   }
 
-  function taskComplexity(text) {
-    const length = String(text || '').length;
-    return length < 300 ? 'S' : length < 1000 ? 'M' : 'L';
+  function taskComplexity(count) {
+    return count <= 3 ? 'S' : count <= 8 ? 'M' : 'L';
   }
 
   function screenComplexity(screen, reqIds) {
@@ -123,15 +123,20 @@
   }
 
   function taskSignature(task) {
+    if (task.type === 'api' && task.reqIds?.length === 1 && !task.locked) return JSON.stringify(['api',task.reqIds[0]]);
     const sorted = (items) => (Array.isArray(items) ? items : []).map(String).sort();
     return JSON.stringify([task.type || '', task.title || '', sorted(task.reqIds), sorted(task.frameBases)]);
   }
 
   function specialtyMatches(specialty, type) {
     const words = new Set(String(specialty || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
-    const wanted = type === 'screen-new' || type === 'screen-update' ? ['ui', 'uikit', 'swiftui', 'man']
-      : type === 'api' ? ['api', 'network', 'backend']
-        : type === 'sdk' ? ['sdk'] : [];
+    const tester = ['qa','qc','test','tester'].some(word => words.has(word));
+    if (type === 'qc') return tester;
+    if (tester) return false;
+    if (!specialty || ['dev','developer','fullstack'].some(word => words.has(word))) return true;
+    const wanted = type === 'api' ? ['api','network','backend']
+      : type === 'sdk' ? ['sdk','ios','android'] : type === 'integration' ? ['ui','ios','android','uikit','swiftui','backend','web','api']
+      : ['ui','uikit','swiftui','ios','android','web','frontend','logic'];
     return wanted.some((word) => words.has(word));
   }
 
@@ -143,12 +148,11 @@
       if (task.type !== 'pending' && loads.has(task.owner)) loads.set(task.owner, loads.get(task.owner) + (Number(task.days) || 0));
     });
     const assignable = tasks.map((task, index) => ({ task, index }))
-      .filter(({ task }) => !task.locked && task.type !== 'pending')
+      .filter(({ task }) => !lockedTasks.includes(task) && task.type !== 'pending')
       .sort((a, b) => (Number(b.task.days) || 0) - (Number(a.task.days) || 0) || a.index - b.index);
     assignable.forEach(({ task }) => {
-      const least = Math.min(...loads.values());
-      const preferred = people.filter((person) => specialtyMatches(person.specialty, task.type) && loads.get(person.name) - least <= 1);
-      const pool = preferred.length ? preferred : [...people];
+      const pool = people.filter(person => specialtyMatches(person.specialty,task.type));
+      if (!pool.length) { task.owner = ''; return; }
       pool.sort((a, b) => loads.get(a.name) - loads.get(b.name));
       const owner = pool[0];
       task.owner = owner.name;
@@ -156,15 +160,20 @@
     });
   }
 
-  function build(reqs, screens, matrix, prevTasks, factors, team) {
+  function build(reqs, screens, matrix, prevTasks, factors, team, context = {}) {
     const requirements = Array.isArray(reqs) ? reqs : [];
     const figmaScreens = Array.isArray(screens) ? screens : [];
     const rows = Array.isArray(matrix) ? matrix : [];
     const previous = Array.isArray(prevTasks) ? prevTasks : [];
-    const lockedTasks = previous.filter((task) => task && task.locked).map((task) => ({ ...task }));
-    const lockedTitles = new Set(lockedTasks.map((task) => String(task.title || '').trim()));
+    const lockedTasks = previous.filter((task) => task && (task.locked || task.daysEdited || task.by === "ai")).map((task) => ({ ...task }));
+    const lockedTitles = new Set(lockedTasks.map(task => String(task.title || '').trim()));
     const reqById = new Map(requirements.map((req) => [req.id, req]));
     const drafts = [];
+    const rules = (context.rules || []).filter(r => !r.stale);
+    const workload = ids => rules.filter(r => r.reqId ? ids.includes(r.reqId)
+      : !r.sourceId || ids.some(id => reqById.get(id)?.sourceId === r.sourceId)).length;
+    const apiByReq = new Map();
+
     const seenBases = new Set();
 
     figmaScreens.forEach((screen) => {
@@ -180,19 +189,25 @@
       const complexity = screenComplexity(screen, reqIds);
       drafts.push(makeTask({ title: `Màn ${base}`, type, complexity, reqIds, frameBases: [base], statesCount: Array.isArray(screen.states) ? screen.states.length : 0, text }, factors));
 
-      const apiReqs = linkedRows.filter((row) => row.status === 'matched').map((row) => reqById.get(row.reqId)).filter((req) => req && apiPattern.test(String(req.text || '')));
-      if (apiReqs.length) {
-        const apiText = apiReqs.map((req) => req.text || '').join('\n');
-        drafts.push(makeTask({ title: `API cho ${base}`, type: 'api', complexity: taskComplexity(apiText), reqIds: Array.from(new Set(apiReqs.map((req) => req.id))), frameBases: [base], text: apiText }, factors));
+      for (const req of linkedReqs) {
+        if (!apiPattern.test(req.text || '')) continue;
+        if (!apiByReq.has(req.id)) apiByReq.set(req.id,new Set());
+        apiByReq.get(req.id).add(base);
       }
     });
+
+    for (const [id,bases] of apiByReq) {
+      const req = reqById.get(id);
+      drafts.push(makeTask({title:'API cho '+req.title+' · '+id,type:'api',complexity:taskComplexity(workload([id])),
+        reqIds:[id],frameBases:[...bases],text:req.text},factors));
+    }
 
     rows.filter((row) => row.status === 'doc-only').forEach((row) => {
       const req = reqById.get(row.reqId);
       if (!req) return;
       const text = String(req.text || '');
       const type = apiPattern.test(text) ? 'api' : sdkPattern.test(text) ? 'sdk' : 'logic';
-      drafts.push(makeTask({ title: req.title, type, complexity: taskComplexity(text), reqIds: [req.id], text }, factors));
+      drafts.push(makeTask({ title: req.title, type, complexity: taskComplexity(workload([req.id])), reqIds: [req.id], text }, factors));
     });
 
     rows.filter((row) => row.status === 'figma-only').forEach((row) => {
@@ -205,14 +220,40 @@
       });
     });
 
-    const fresh = drafts.filter((task) => !lockedTitles.has(String(task.title || '').trim()));
+    for (const draft of drafts) {
+      const count = workload(draft.reqIds);
+      draft.basis = count + ' quy tắc / trường / nhánh / API · ' + draft.statesCount + ' trạng thái';
+      if (draft.type.startsWith('screen') && count > 3) {
+        draft.complexity = draft.complexity === 'L' ? 'L' : taskComplexity(count);
+        draft.risk = riskFor(draft.type,draft.complexity,draft.reqIds.map(id => reqById.get(id)?.text).join(' '));
+        const {o,m,p,days} = estimate(draft,factors);
+        Object.assign(draft,{days,est:{o,m,p},...advice(draft.risk)});
+      }
+    }
+    const cases = (context.cases || []).filter(c => rules.some(r => r.id === c.ruleId));
+    if (cases.length) {
+      const platforms = [...new Set((context.frames || []).map(f => f.platform).filter(Boolean))];
+      const phases = [['study','Đọc tài liệu QC'],['design','Soạn test case'],['data','Chuẩn bị dữ liệu'],
+        ...(platforms.length ? platforms : ['Chung']).map(platform => ['run','Thực thi · '+platform]),
+        ['retest','Retest'],['regression','Regression'],['report','Báo cáo QC']];
+      for (const [phase,title] of phases) {
+        const task = makeTask({title,type:'qc',complexity:taskComplexity(cases.length),
+          reqIds:[...new Set(cases.map(c => c.reqId).filter(Boolean))]},factors);
+        drafts.push({...task,phase,basis:cases.length+' test case',caseIds:cases.map(c => c.id)});
+      }
+    }
+    const fresh = drafts.filter(task => !lockedTitles.has(task.title.trim()) &&
+      !lockedTasks.some(old => old.type === task.type && (task.type === 'api'
+        ? task.reqIds.some(id => old.reqIds?.includes(id))
+        : task.frameBases.length && old.frameBases?.some(base => task.frameBases.includes(base)))));
     const lockedIntegrations = lockedTasks.filter((task) => task.type === 'integration');
     const regularLocked = lockedTasks.filter((task) => task.type !== 'integration');
-    const integrations = lockedIntegrations.length ? lockedIntegrations : [(() => {
-      const total = [...regularLocked, ...fresh].reduce((sum, task) => sum + (Number(task.days) || 0), 0);
+    const dev = [...regularLocked,...fresh].filter(t => !['pending','qc'].includes(t.type));
+    const integrations = lockedIntegrations.length ? lockedIntegrations : !dev.length ? [] : [(() => {
+      const total = dev.reduce((sum, task) => sum + (Number(task.days) || 0), 0);
       const days = Math.max(1, round05(total * factorConfig(factors).integrationRatio));
       return {
-        id: '', title: 'Ghép nối & kiểm thử', type: 'integration', complexity: 'S', reqIds: [], frameBases: [],
+        id: '', title: 'Tích hợp & bàn giao build', type: 'integration', complexity: 'S', reqIds: [], frameBases: [],
         owner: '', days, est: { o: days, m: days, p: days }, risk: 'Low', model: 'Haiku', effort: 'LOW',
         note: '', locked: false, statesCount: 0
       };
@@ -222,7 +263,8 @@
     const previousBySignature = new Map();
     previous.forEach((task) => {
       if (!task || !task.id) return;
-      const key = taskSignature(task);
+      const key = taskSignature(task.type === 'integration' && task.title === 'Ghép nối & kiểm thử'
+        ? {...task,title:'Tích hợp & bàn giao build'} : task);
       if (!previousBySignature.has(key)) previousBySignature.set(key, task);
     });
     const reservedIds = new Set(previous.map((task) => task && task.id).filter(Boolean).map(String));
@@ -236,6 +278,7 @@
       const previousTask = previousBySignature.get(taskSignature(task));
       if (previousTask && previousTask.id && !assignedIds.has(String(previousTask.id))) {
         task.id = String(previousTask.id);
+        task.review = previousTask.review || Boolean(task.reqIds?.some(id => reqById.get(id)?.review));
         if (Array.isArray(previousTask.dependsOn)) task.dependsOn = previousTask.dependsOn.slice();
         assignedIds.add(task.id);
         return;
@@ -248,7 +291,23 @@
     });
     const integration = tasks.find((task) => task.type === 'integration');
     if (integration && (!integration.locked || !Array.isArray(integration.dependsOn))) {
-      integration.dependsOn = tasks.filter((task) => task.id !== integration.id && task.type !== 'pending').map((task) => task.id);
+      integration.dependsOn = dev.map(t => t.id);
+    }
+    const before = {design:['study'],data:['design'],run:['data'],retest:['run'],regression:['retest'],report:['regression']};
+    for (const task of tasks) {
+      if (lockedTasks.includes(task)) {
+        if (task.reqIds?.some(id => !reqById.has(id) || reqById.get(id).review)) task.review = true;
+        continue;
+      }
+      if (task.phase) {
+        task.dependsOn = tasks.filter(t => before[task.phase]?.includes(t.phase) ||
+          (task.phase === 'run' && t.type === 'integration')).map(t => t.id);
+      } else if (task.type.startsWith('screen')) {
+        const auto = tasks.filter(t => t.type === 'api' && t.reqIds?.some(id => task.reqIds.includes(id))).map(t => t.id);
+        const previousAuto = previousBySignature.get(taskSignature(task))?.autoDependencies || [];
+        task.dependsOn = [...new Set([...task.dependsOn.filter(id => !previousAuto.includes(id)), ...auto])];
+        task.autoDependencies = auto;
+      }
     }
     assignOwners(tasks, lockedTasks, team);
     return tasks;
@@ -363,7 +422,64 @@
     return days;
   }
 
-  function summary(tasks, deadline, team, today, factors) {
+  function schedule(tasks, team, today, config, calendar, ba, scenario) {
+    const start = utcDay(today);
+    const people = teamDetails(team);
+    const blocked = message => ({error:message,rows:[]});
+    if (!start || !config.focusFactor) return blocked('Thiếu ngày hoặc năng lực');
+    const rows = [];
+    const pending = new Map();
+    const done = new Set();
+    const holidays = new Set((calendar.holidays || '').split(/[\s,]+/));
+    const off = new Set((calendar.leave || '').split('\n').map(v => v.trim()));
+    for (const t of tasks) {
+      if (t.type === 'pending') continue;
+      if (t.progress === 'Xong') { done.add(t.id); continue; }
+      const person = people.find(p => p.name === t.owner);
+      if (!person || !specialtyMatches(person.specialty,t.type)) return blocked(t.id+' thiếu người đúng vai trò');
+      const capacity = Number(calendar['capacity:'+person.name] ?? config.focusFactor);
+      if (!(capacity > 0 && capacity <= 1)) return blocked('Năng lực cần lớn hơn 0 và tối đa 1');
+      if (t.progress === 'Bị chặn' && !utcDay(t.available)) return blocked(t.id+' chưa có ngày gỡ chặn');
+      const question = ba.find(q => q.taskId === t.id && q.status !== 'Đã trả lời');
+      if (question) return blocked(t.id+' chờ BA · '+question.text);
+      const estimate = t.daysEdited || !t.est ? t.days : scenario === 'o' ? Math.min(t.days,t.est.o)
+        : scenario === 'p' ? Math.max(t.days,t.est.p) : t.days;
+      const remaining = Number(estimate)*(1-Math.min(100,Math.max(0,Number(t.percent)||0))/100);
+      if (!Number.isFinite(remaining) || remaining < 0) return blocked(t.id+' thiếu estimate');
+      pending.set(t.id,{t,remaining,capacity,row:{id:t.id,title:t.title,owner:t.owner,days:[]}});
+    }
+    let finishDate = today;
+    for (let i=1; pending.size && i<=3650; i++) {
+      const date = new Date(start.getTime()+i*86400000);
+      const day = date.toISOString().slice(0,10);
+      if ([0,6].includes(date.getUTCDay()) || holidays.has(day)) continue;
+      const used = new Map();
+      const finished = [];
+      for (const entry of pending.values()) {
+        const {t,row,capacity} = entry;
+        if ((t.dependsOn || []).some(id => !done.has(id)) || day < (t.available || '') ||
+          (t.phase === 'run' && day < (calendar.build || '')) || off.has(t.owner+' '+day)) continue;
+        const spent = used.get(t.owner) || 0;
+        if (spent >= capacity-1e-8) continue;
+        const amount = Math.min(capacity-spent,entry.remaining);
+        used.set(t.owner,spent+amount);
+        entry.remaining -= amount;
+        row.startDate ||= day;
+        row.days.push(day);
+        if (entry.remaining < 1e-8) {
+          row.finishDate = day;
+          finishDate = day;
+          rows.push(row);
+          finished.push(t.id);
+        }
+      }
+      for (const id of finished) { pending.delete(id); done.add(id); }
+    }
+    if (pending.size) return blocked('Không xếp xong trong 10 năm');
+    return {finishDate,rows,drivers:rows.filter(r => r.finishDate === finishDate).map(r => r.id)};
+  }
+
+  function summary(tasks, deadline, team, today, factors, calendar = {}, ba = []) {
     const items = Array.isArray(tasks) ? tasks : [];
     const byOwner = {};
     let total = 0;
@@ -381,11 +497,21 @@
     const workdaysLeft = workdaysBetween(today, deadline);
     const config = factorConfig(factors);
     const capacity = workdaysLeft * members(team).length * config.focusFactor;
+    const path = criticalPath(items);
+    const scenarios = ['o','m','p'].map(mode => path.error ? {error:path.error,rows:[]} :
+      schedule(items,team,today,config,calendar,ba,mode));
+    const likely = scenarios[1];
+    const finishDate = likely.finishDate;
+    const remainingPath = criticalPath(items.map(t => ({...t,days:t.progress === 'Xong' ? 0 :
+      (Number(t.days)||0)*(1-(Number(t.percent)||0)/100)})));
     let verdict = 'Chưa có hạn chót';
-    if (utcDay(deadline)) {
-      verdict = capacity >= total * 1.1 ? 'Kịp' : capacity >= total ? 'Sát' : `Không kịp — thiếu ${round05(total - capacity).toLocaleString('vi-VN')} ngày công`;
-    }
-    return { total, buffer: round05(rawBuffer), byOwner, workdaysLeft, capacity, verdict };
+    if (path.error) verdict = 'Chưa xác định — '+path.error;
+    else if (!items.some(t => t.type !== 'pending')) verdict = 'Chưa có task để xếp lịch';
+    else if (utcDay(deadline) && remainingPath.duration > workdaysLeft) verdict = 'Không kịp — đường găng vượt số ngày còn lại';
+    else if (likely.error) verdict = 'Chưa xác định — '+likely.error;
+    else if (utcDay(deadline)) verdict = finishDate > deadline ? 'Không kịp' : finishDate === deadline ? 'Sát' : 'Kịp';
+    if (finishDate && items.length) verdict += ' · dự kiến ' + finishDate;
+    return { total, buffer: round05(rawBuffer), byOwner, workdaysLeft, capacity, verdict, finishDate, scenarios };
   }
 
   const api = { DEFAULT_FACTORS, build, estimate, summary, members, criticalPath };

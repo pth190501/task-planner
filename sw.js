@@ -1,5 +1,5 @@
-const CACHE_NAME = 'task-planner-v8-1';
-const APP_SHELL = ['./', './index.html', './ui.css', './app.js', './state.js', './ingest.js', './reqparse.js', './figma.js', './compare.js', './estimate.js', './export.js', './manifest.webmanifest', './samples/URD-mau.md', './samples/figma-danh-sach.txt'];
+const CACHE_NAME = 'task-planner-v9-3';
+const APP_SHELL = ['./', './index.html', './src/styles/ui.css', './src/app.js', './src/modules/agents/agents.js', './src/modules/quality/quality.js', './src/core/state.js', './src/modules/sources/ingest.js', './src/modules/requirements/reqparse.js', './src/modules/figma/figma.js', './src/modules/comparison/compare.js', './src/modules/planning/estimate.js', './src/modules/export/export.js', './manifest.webmanifest', './samples/URD-mau.md', './samples/figma-danh-sach.txt'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -11,7 +11,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+    .then((keys) => Promise.all(keys.filter((key) => key.startsWith('task-planner-') && key !== CACHE_NAME).map((key) => caches.delete(key))))
     .then(() => self.clients.claim()));
 });
 

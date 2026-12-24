@@ -57,7 +57,7 @@
   }
 
   function pairScore(req, screen) {
-    const names = [screen.base, ...(Array.isArray(screen.states) ? screen.states.map((state) => `${screen.base} ${state}`) : [])];
+    const names = [screen.title || screen.base, ...(Array.isArray(screen.states) ? screen.states.map((state) => `${screen.base} ${state}`) : [])];
     const title = String(req.title || '');
     const text = String(req.text || '').slice(0, 200);
     return names.reduce((best, name) => Math.max(best, score(title, name), 0.8 * score(text, name)), 0);
@@ -70,7 +70,10 @@
     const reqIds = new Set(requirements.map((req) => req.id));
     const locked = new Map();
     previous.forEach((row) => {
-      if ((row.by === 'manual' || row.by === 'ai') && reqIds.has(row.reqId) && !locked.has(row.reqId)) locked.set(row.reqId, { ...row });
+      if ((row.by === 'manual' || row.by === 'ai') && reqIds.has(row.reqId)) {
+        if (!locked.has(row.reqId)) locked.set(row.reqId, []);
+        locked.get(row.reqId).push({ ...row });
+      }
     });
 
     const pairs = [];
@@ -86,9 +89,15 @@
     const localRows = new Map();
     const matchedScreens = new Set();
     pairs.forEach((pair) => {
-      if (localRows.has(pair.req.id)) return;
+      const matches = localRows.get(pair.req.id) || [];
+      if (matches.length && pair.score < 0.99) return;
+      const action = s => norm(s).match(/^(gui|xem|xoa|sua|them|tao|huy)\b/)?.[1];
+      const a = action(pair.req.title);
+      const b = action(pair.screen.title || pair.screen.base);
+      if (a && b && a !== b) return;
+      localRows.set(pair.req.id,matches);
       const rounded = Math.round(pair.score * 100) / 100;
-      localRows.set(pair.req.id, {
+      matches.push({
         reqId: pair.req.id,
         frameBase: pair.screen.base,
         status: pair.score >= 0.5 ? 'matched' : 'weak',
@@ -99,12 +108,12 @@
       matchedScreens.add(pair.screenIndex);
     });
 
-    const matrix = requirements.map((req) => {
+    const matrix = requirements.flatMap((req) => {
       if (locked.has(req.id)) return locked.get(req.id);
       if (localRows.has(req.id)) return localRows.get(req.id);
       return { reqId: req.id, frameBase: null, status: 'doc-only', score: 0, note: '', by: 'local' };
     });
-    locked.forEach((row) => {
+    Array.from(locked.values()).flat().forEach((row) => {
       const screenIndex = figmaScreens.findIndex((screen) => screen.base === row.frameBase);
       if (screenIndex !== -1) matchedScreens.add(screenIndex);
     });

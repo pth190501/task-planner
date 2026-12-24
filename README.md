@@ -1,18 +1,21 @@
-# Task Planner V8
+# Task Planner V9
 
-Công cụ chạy trong trình duyệt để biến tài liệu và Figma thành kế hoạch công việc, không cần backend.
+Ứng dụng web tĩnh. Chọn **Dùng bộ mẫu** để tạo một dự án riêng. V9 đọc bản V6–V8 cũ và lưu theo ID dự án mới. Nên xuất JSON trước khi đổi trình duyệt.
 
-Có thể chọn **Dùng bộ mẫu** ở bước Tài liệu để xem nhanh toàn bộ luồng. Dữ liệu dự án V6/V7 được chuyển sang V8 và giữ lại bản cũ làm dự phòng; token Figma vẫn ở khóa localStorage riêng hiện có.
+## Sáu khu vực
 
-## Luồng 3 bước
+1. Thêm nguồn và nhóm. Nhập mỗi dòng một người, ví dụ `An - Dev` và `Bình - QC`.
+2. Duyệt yêu cầu và các đoạn chưa gán, xác nhận nhánh, điều kiện và lỗi. Kết quả cục bộ dựa trên mẫu câu.
+3. Thêm từng file Figma. Để so chữ cần dữ liệu TEXT hoặc labels. Liên kết thêm màn ở từng dòng.
+4. Xác nhận câu hỏi BA, duyệt các case và ghi từng lần chạy theo nền tảng.
+5. Rà task, phụ thuộc và tiến độ. Lịch bắt đầu sau hôm nay, mỗi phụ thuộc bàn giao sang ngày tiếp theo. Dùng định dạng YYYY-MM-DD cho ngày nghỉ.
+6. Xuất Markdown, Mermaid, Excel, ZIP hoặc JSON.
 
-1. Tài liệu: thả hoặc chọn tài liệu, thêm danh sách màn Figma và thành viên.
-2. Đối chiếu: xem yêu cầu khớp, cần xác nhận hoặc thiếu màn; sửa màn và ghi chú trực tiếp.
-3. Task & Estimate: xem task theo màn/yêu cầu, chia người, chỉnh ngày công, đặt phụ thuộc và xem đường găng rồi xuất kết quả.
+## Agent tùy chọn
 
-Đường găng tính trên ngày công ước tính và quan hệ phụ thuộc; chưa cân bằng lịch theo năng lực từng người.
+Chọn nguồn, xem từng phần và sao chép prompt. Dán JSON đúng schema rồi chọn đề xuất. Chỉ hoàn tác lần áp dụng gần nhất khi chưa sửa thêm trong phiên.
 
-Đường găng dùng ngày công ước tính và các quan hệ phụ thuộc; chưa cân bằng lịch theo năng lực từng người.
+API cần endpoint HTTPS. Local dùng HTTP hoặc HTTPS trên loopback. Dịch vụ do người dùng cấu hình phải hỗ trợ CORS cho origin của app, nhận POST JSON `{provider,model,effort,prompt}` và trả thẳng JSON theo schema trong prompt. Chưa kèm dịch vụ hoặc adapter riêng cho từng nhà cung cấp. Cấu hình thông tin xác thực phía dịch vụ. Không dán khóa vào URL, prompt hay nguồn tài liệu.
 
 ## Định dạng và giới hạn
 
@@ -28,13 +31,13 @@ Có thể dùng một trong ba cách:
 2. Dán output metadata của Figma MCP hoặc danh sách tên màn, mỗi dòng một tên.
 3. Dán link Figma và token Personal Access Token rồi chọn Tải danh sách màn.
 
-Token chỉ lưu trong localStorage trên máy và không được đưa vào JSON, Markdown hoặc ZIP xuất ra.
+V9 chỉ đọc token Figma từ ô nhập trong phiên. Khóa cũ V8 nếu có được giữ nguyên và không dùng lại.
 
 ## Chạy và kiểm tra
 
 Trong thư mục dự án, chạy python3 -m http.server 8080 rồi mở http://localhost:8080.
 
-Chạy các kiểm tra bằng:
+Các kiểm tra trong checks/ bao gồm migration V9, giữ nội dung prompt, phân quyền theo vai trò và lịch phụ thuộc.
 
     for c in checks/*.cjs; do node "$c"; done
 
@@ -54,30 +57,28 @@ Mỗi trạng thái Figma thêm 0,25 ngày. Buffer rủi ro: Low 10%, Medium 25%
 
 ## Cấu trúc chính
 
-- index.html — giao diện ba bước.
-- ui.css — giao diện sáng/tối và responsive.
-- app.js, ingest.js — điều phối ứng dụng và đọc file.
-- reqparse.js, figma.js, compare.js — tách yêu cầu, đọc Figma và đối chiếu.
-- estimate.js, export.js — chia task, estimate và xuất dữ liệu.
+- index.html — giao diện sáu khu vực.
+- src/styles/ui.css — giao diện sáng/tối và responsive.
+- src/app.js, src/modules/sources/ingest.js — điều phối ứng dụng và đọc file.
+- src/modules/requirements/reqparse.js, src/modules/figma/figma.js, src/modules/comparison/compare.js — tách yêu cầu, đọc Figma và đối chiếu.
+- src/modules/planning/estimate.js, src/modules/export/export.js — chia task, estimate và xuất dữ liệu.
 - sw.js — cache ứng dụng và thư viện đã tải.
 - checks/ — kiểm tra các module thuần.
 - samples/ — dữ liệu mẫu để thử nhanh.
 
 ## Quyền riêng tư
 
-Tài liệu, Figma, token và kế hoạch được xử lý trong trình duyệt và lưu trên máy. Ứng dụng không gửi dữ liệu lên backend và không gọi API AI. Dữ liệu chỉ được gửi tới Figma khi người dùng chủ động bấm Tải danh sách màn.
+Dự án được lưu trong localStorage. Nút tải Figma gọi Figma API. Chế độ AI thủ công không tự gửi dữ liệu. Chế độ kết nối chỉ gửi phần đã chọn sau xác nhận. Nguồn đã chọn có thể chứa cả nội dung ngoài phạm vi task. Kiểm tra trước khi chia sẻ file xuất.
 
 Giao diện hiển thị dung lượng ước tính của project đang lưu. Nếu trình duyệt hết dung lượng, hãy xuất JSON và giảm bớt tài liệu đã thêm.
 
 ## Checklist kiểm tay
 
-- [ ] Chọn **Dùng bộ mẫu**; URD và danh sách Figma được nạp, rồi bước Đối chiếu hiện 7 màn (5 màn gốc, 4 trạng thái).
-- [ ] Thả samples/URD-mau.md và samples/tasklist-mau.csv; cả hai hiện Đã đọc.
-- [ ] Thả một PDF và một DOCX thật; nội dung đọc được và nút Xem có phần xem trước.
-- [ ] Dán samples/figma-danh-sach.txt; hiện Đã nhận 7 màn (5 màn gốc, 4 trạng thái).
-- [ ] Ở bước 2, Đăng nhập bằng OTP khớp Login; Đổi gói cước thiếu Figma; Onboarding chưa có trong tài liệu; có câu hỏi tương ứng.
+- [ ] Nạp bộ mẫu, xem nguồn và kiểm tra liên kết màn.
+- [ ] Kiểm tra DOCX, PDF, bảng, đoạn sau bảng và cảnh báo thiếu OCR.
+- [ ] Thêm hai file Figma có màn trùng tên và kiểm tra node theo nguồn.
 - [ ] Sửa tay một dòng đối chiếu, qua lại giữa các bước và xác nhận lựa chọn vẫn còn.
-- [ ] Ở bước 3 có task màn, task API cho đổi gói, task chờ xác nhận Onboarding và task Ghép nối & kiểm thử; tổng ngày và verdict hiện đúng.
+- [ ] Kiểm tra bước 5 với ba task nối tiếp 5 ngày và 9 ngày làm việc còn lại. Kết luận phải là Không kịp.
 - [ ] Sửa ngày của một task rồi bấm Chia lại task; ngày đã sửa không bị ghi đè.
 - [ ] Xuất Markdown, JSON và ZIP; mở JSON không thấy token, ZIP có PLAN.md, TASK-Tn.md và LOG.md.
 - [ ] Tắt mạng, tải lại trang và xác nhận ứng dụng vẫn mở với file Markdown.

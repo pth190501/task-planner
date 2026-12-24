@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
   <link rel="manifest" href="manifest.webmanifest">
-  <title>Task Planner V8</title>
-  <link rel="stylesheet" href="ui.css">
+  <link rel="icon" href="data:,">
+  <title>Task Planner V9</title>
+  <link rel="stylesheet" href="src/styles/ui.css">
 </head>
 <body>
   <header class="app-header">
-    <a class="brand" href="#" aria-label="Task Planner V8 - đầu trang">Task Planner V8</a>
+    <a class="brand" href="#" aria-label="Task Planner V9 - đầu trang">Task Planner V9</a>
+    <select id="projects" aria-label="Chọn dự án"></select>
     <label class="project-field" for="project">
       <span>Tên dự án</span>
       <input id="project" type="text" autocomplete="off" placeholder="Tên dự án">
@@ -30,21 +32,25 @@
     </details>
   </header>
 
-  <nav class="steps" aria-label="Các bước">
-    <button class="step-button" type="button" data-step="1" aria-current="step">
-      <span class="step-number" aria-hidden="true">1</span><span class="step-label">Tài liệu</span><span class="step-check" aria-hidden="true" hidden>✓</span>
-    </button>
-    <span class="step-divider" aria-hidden="true"></span>
-    <button class="step-button" type="button" data-step="2">
-      <span class="step-number" aria-hidden="true">2</span><span class="step-label">Đối chiếu</span><span class="step-check" aria-hidden="true" hidden>✓</span>
-    </button>
-    <span class="step-divider" aria-hidden="true"></span>
-    <button class="step-button" type="button" data-step="3">
-      <span class="step-number" aria-hidden="true">3</span><span class="step-label">Task &amp; Estimate</span><span class="step-check" aria-hidden="true" hidden>✓</span>
-    </button>
-  </nav>
+<div class="workspace"><nav class="steps" aria-label="Khu vực"><button type="button" class="step-button" data-step="1"><span class="step-number">1</span>Nguồn tài liệu<span class="step-check" hidden>✓</span></button>
+<button type="button" class="step-button" data-step="2"><span class="step-number">2</span>Phân tích<span class="step-check" hidden>✓</span></button>
+<button type="button" class="step-button" data-step="3"><span class="step-number">3</span>Figma<span class="step-check" hidden>✓</span></button>
+<button type="button" class="step-button" data-step="4"><span class="step-number">4</span>BA & QC<span class="step-check" hidden>✓</span></button>
+<button type="button" class="step-button" data-step="5"><span class="step-number">5</span>Task & Timeline<span class="step-check" hidden>✓</span></button>
+<button type="button" class="step-button" data-step="6"><span class="step-number">6</span>Xuất kết quả<span class="step-check" hidden>✓</span></button>
+</nav><main class="app-main"><div id="overview"></div>      <details class="disclosure">
+        <summary>AI Agent · tùy chọn</summary>
+        <div id="agents"></div>
+        <div id="connection"></div>
+        <div id="chunks"></div>
+        <p>1. Sao chép prompt và dán vào Claude hoặc ChatGPT.</p>
+        <button id="copyAiPrompt" class="button button-secondary" type="button">Sao chép prompt</button>
+        <label for="aiResult">Dán kết quả JSON vào đây</label>
+        <textarea id="aiResult" rows="6" placeholder="Dán kết quả đối chiếu vào đây"></textarea>
+        <div id="aiErrors" class="error-list" role="alert" hidden></div>
+        <button id="applyAi" class="button button-secondary" type="button">Xem đề xuất</button><div id="review"></div>
+      </details>
 
-  <main class="app-main">
     <section class="step-panel" data-panel="1" aria-labelledby="step1Title">
       <div class="panel-heading">
         <h1 id="step1Title" tabindex="-1">Tài liệu yêu cầu</h1>
@@ -68,21 +74,6 @@
         <textarea id="pasted" rows="6" placeholder="Dán yêu cầu hoặc nội dung tài liệu vào đây"></textarea>
       </details>
 
-      <section class="form-section" aria-labelledby="figmaTitle">
-        <h2 id="figmaTitle">Figma</h2>
-        <label for="figmaUrl">Link file Figma</label>
-        <input id="figmaUrl" type="url" placeholder="https://www.figma.com/design/…">
-        <label for="figmaRaw">Danh sách màn</label>
-        <textarea id="figmaRaw" rows="5" placeholder="Dán JSON Figma, output get_metadata, hoặc mỗi dòng một tên màn"></textarea>
-        <details class="disclosure nested-disclosure">
-          <summary>Đọc trực tiếp từ Figma (cần token)</summary>
-          <label for="figmaToken">Personal Access Token</label>
-          <input id="figmaToken" type="password" autocomplete="new-password">
-          <button id="figmaFetch" class="button button-secondary" type="button">Tải danh sách màn</button>
-        </details>
-        <p id="figmaSummary" class="muted" aria-live="polite">Chưa có danh sách màn Figma.</p>
-      </section>
-
       <section class="form-section" aria-labelledby="teamTitle">
         <h2 id="teamTitle">Nhóm làm</h2>
         <div class="form-grid">
@@ -99,15 +90,34 @@
 
       <footer class="panel-footer">
         <span></span>
-        <button class="button button-primary" type="button" data-go="2">Tiếp: Đối chiếu <span aria-hidden="true">→</span></button>
+        <button class="button button-primary" type="button" data-go="2">Tiếp: Phân tích <span aria-hidden="true">→</span></button>
       </footer>
     </section>
 
-    <section class="step-panel" data-panel="2" aria-labelledby="step2Title" hidden>
+<section class="step-panel" data-panel="2" aria-labelledby="step2Title" hidden><h1 tabindex="-1" id="step2Title">Phân tích</h1>
+<div class="tools"><input type="search" aria-label="Tìm yêu cầu" id="search" placeholder="Tìm theo nội dung"><select id="scope" aria-label="Phạm vi"><option value="">Tất cả</option><option value="in">Trong phạm vi</option><option value="out">Ngoài phạm vi</option></select><button id="sort" class="button">Sắp theo tên</button></div>
+<div class="split"><div id="requirements"></div><div id="detail"></div></div><div id="unassigned"></div>
+</section>
+    <section class="step-panel" data-panel="3" aria-labelledby="step3Title" hidden>
       <div class="panel-heading">
-        <h1 id="step2Title" tabindex="-1">Đối chiếu yêu cầu và màn Figma</h1>
+        <h1 id="step3Title" tabindex="-1">Đối chiếu yêu cầu và màn Figma</h1>
         <p>Rà soát phần đã có, phần còn thiếu và câu hỏi cần xác nhận.</p>
       </div>
+      <section class="form-section" aria-labelledby="figmaTitle">
+        <h2 id="figmaTitle">Figma</h2>
+        <div class="tools"><select id="designs" aria-label="Nguồn Figma"></select><button id="newDesign" class="button">+ Figma</button><button id="removeDesign" class="button">Bỏ nguồn</button></div><div class="tools" id="designFields"></div><label for="figmaUrl">Link file Figma</label>
+        <input id="figmaUrl" type="url" placeholder="https://www.figma.com/design/…">
+        <label for="figmaRaw">Danh sách màn</label>
+        <textarea id="figmaRaw" rows="5" placeholder="Dán JSON Figma, output get_metadata, hoặc mỗi dòng một tên màn"></textarea>
+        <details class="disclosure nested-disclosure">
+          <summary>Đọc trực tiếp từ Figma (cần token)</summary>
+          <label for="figmaToken">Personal Access Token</label>
+          <input id="figmaToken" type="password" autocomplete="new-password">
+          <button id="figmaFetch" class="button button-secondary" type="button">Tải danh sách màn</button>
+        </details>
+        <p id="figmaSummary" class="muted" aria-live="polite">Chưa có danh sách màn Figma.</p>
+      </section>
+
       <div id="matrixFilters" class="filter-chips" role="group" aria-label="Lọc trạng thái">
         <button class="filter-chip" type="button" data-filter="all" aria-pressed="true">Tất cả <span data-count="all">0</span></button>
         <button class="filter-chip" type="button" data-filter="matched" aria-pressed="false">Khớp <span data-count="matched">0</span></button>
@@ -121,6 +131,13 @@
           <tbody id="matrixBody"></tbody>
         </table>
       </div>
+      <footer class="panel-footer">
+        <button class="button button-secondary" type="button" data-go="2"><span aria-hidden="true">←</span> Quay lại</button>
+        <button class="button button-primary" type="button" data-go="4">Tiếp: BA &amp; QC <span aria-hidden="true">→</span></button>
+      </footer>
+    </section>
+
+<section class="step-panel" data-panel="4" aria-labelledby="step4Title" hidden><h1 tabindex="-1" id="step4Title">BA & QC</h1>
       <section class="question-section" aria-labelledby="questionTitle">
         <div class="section-title-row">
           <h2 id="questionTitle">Câu hỏi cần hỏi BA/PO</h2>
@@ -128,24 +145,11 @@
         </div>
         <ol id="questionList" class="question-list"></ol>
       </section>
-      <details class="disclosure">
-        <summary>Đối chiếu kỹ hơn bằng AI</summary>
-        <p>1. Sao chép prompt và dán vào Claude hoặc ChatGPT.</p>
-        <button id="copyAiPrompt" class="button button-secondary" type="button">Sao chép prompt</button>
-        <label for="aiResult">Dán kết quả JSON vào đây</label>
-        <textarea id="aiResult" rows="6" placeholder="Dán kết quả đối chiếu vào đây"></textarea>
-        <div id="aiErrors" class="error-list" role="alert" hidden></div>
-        <button id="applyAi" class="button button-secondary" type="button">Áp dụng</button>
-      </details>
-      <footer class="panel-footer">
-        <button class="button button-secondary" type="button" data-go="1"><span aria-hidden="true">←</span> Quay lại</button>
-        <button class="button button-primary" type="button" data-go="3">Tiếp: Chia task <span aria-hidden="true">→</span></button>
-      </footer>
-    </section>
-
-    <section class="step-panel" data-panel="3" aria-labelledby="step3Title" hidden>
+<div id="quality"></div>
+</section>
+    <section class="step-panel" data-panel="5" aria-labelledby="step5Title" hidden>
       <div class="panel-heading">
-        <h1 id="step3Title" tabindex="-1">Task &amp; Estimate</h1>
+        <h1 id="step5Title" tabindex="-1">Task &amp; Estimate</h1>
         <p id="taskSummary">Chưa có task để ước lượng.</p>
         <p id="criticalPathSummary" class="muted" aria-live="polite">Chưa có task để tính đường găng.</p>
       </div>
@@ -159,29 +163,34 @@
         <button id="addTask" class="button button-secondary" type="button">+ Thêm task</button>
         <button id="regenTasks" class="button button-secondary" type="button">Chia lại task</button>
       </div>
-      <p id="ownerSummary" class="muted">Chưa có phân công.</p>
+      <details class="disclosure"><summary>Lịch nghỉ, năng lực và ngày nhận build</summary><div id="calendar"></div></details><div id="gantt" class="table-scroll"></div><p id="ownerSummary" class="muted">Chưa có phân công.</p>
       <details class="disclosure">
         <summary>Hệ số estimate (sửa được, lưu trên máy)</summary>
         <div id="factorsBox" class="factors-box">Chưa có hệ số estimate.</div>
       </details>
       <footer class="panel-footer">
-        <button class="button button-secondary" type="button" data-go="2"><span aria-hidden="true">←</span> Quay lại</button>
+        <button class="button button-secondary" type="button" data-go="4"><span aria-hidden="true">←</span> Quay lại</button>
         <div class="footer-actions">
           <button class="button button-secondary" type="button" data-export="md">Xuất Markdown</button>
           <button class="button button-primary" type="button" data-export="zip">Xuất Handoff .zip</button>
         </div>
       </footer>
     </section>
-  </main>
+<section class="step-panel" data-panel="6" aria-labelledby="step6Title" hidden><h1 tabindex="-1" id="step6Title">Xuất kết quả</h1>
+<div class="tools"><button data-export="md" class="button">Markdown</button><button data-export="zip" class="button">Handoff ZIP</button><button id="excel" class="button button-primary">Excel · BA, QC và lịch</button><button id="flow" class="button">Mermaid</button><button id="backup" class="button">Backup JSON</button></div>
+</section>
+</main></div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script src="ingest.js"></script>
-  <script src="reqparse.js"></script>
-  <script src="figma.js"></script>
-  <script src="compare.js"></script>
-  <script src="estimate.js"></script>
-  <script src="export.js"></script>
-  <script src="state.js"></script>
-  <script src="app.js"></script>
+  <script src="src/modules/sources/ingest.js"></script>
+  <script src="src/modules/requirements/reqparse.js"></script>
+  <script src="src/modules/figma/figma.js"></script>
+  <script src="src/modules/comparison/compare.js"></script>
+  <script src="src/modules/planning/estimate.js"></script>
+  <script src="src/modules/export/export.js"></script>
+  <script src="src/core/state.js"></script>
+  <script src="src/modules/agents/agents.js"></script>
+  <script src="src/modules/quality/quality.js"></script>
+  <script src="src/app.js"></script>
 </body>
 </html>

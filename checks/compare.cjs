@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
-const TPCompare = require('../compare.js');
-const TPFigma = require('../figma.js');
+const TPCompare = require('../src/modules/comparison/compare.js');
+const TPFigma = require('../src/modules/figma/figma.js');
 
 const reqs = [
   { id: 'R1', title: 'Đăng nhập OTP', text: 'Người dùng đăng nhập bằng OTP.', ref: 'URD.pdf · trang 1' },

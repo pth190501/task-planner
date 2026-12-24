@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const TPReq = require('../reqparse.js');
+const TPReq = require('../src/modules/requirements/reqparse.js');
 
 const pdfReqs = TPReq.parse([{
   id: 'S1',
@@ -22,8 +22,14 @@ const duplicateReqs = TPReq.parse([
   { id: 'S3', name: 'A.md', text: '# Mục lục\n## Đăng nhập\nNhập số điện thoại và OTP.' },
   { id: 'S4', name: 'B.md', text: '# Đăng nhập\nXác nhận OTP rồi tiếp tục.' }
 ]);
-assert.equal(duplicateReqs.length, 1);
-assert.match(duplicateReqs[0].ref, /A\.md; B\.md/);
+assert.equal(duplicateReqs.length, 2);
+assert.deepEqual(duplicateReqs.map(r=>r.sourceId), ['S3','S4']);
+assert.match(duplicateReqs[0].ref, /A\.md/);
+assert.match(duplicateReqs[1].ref, /B\.md/);
+const merged = TPReq.parse([{id:'S5',text:'1. Gửi\nNhập OTP\n2. Gửi\nGiới hạn 3 lần'}]);
+assert.equal(merged.length,1);
+assert.equal(merged[0].text,'Nhập OTP\nGiới hạn 3 lần');
+assert.equal(merged[0].parts.length,2);
 assert.equal(TPReq.norm('Đăng Nhập  OTP!'), 'dang nhap otp');
 
 console.log('reqparse ok');

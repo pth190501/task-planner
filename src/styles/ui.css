@@ -149,7 +149,7 @@ textarea { min-height: 84px; resize: vertical; }
 .filter-chip { min-height: 34px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); cursor: pointer; }
 .filter-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .filter-chip span { margin-left: 4px; color: var(--muted); }
-.table-scroll { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+.table-scroll { position:relative; width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
 table { width: 100%; min-width: 680px; border-collapse: collapse; }
 th, td { padding: 11px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
 th { background: var(--surface); font-weight: 600; }
@@ -208,4 +208,56 @@ tbody tr:last-child td { border-bottom: 0; }
   .panel-footer { align-items: stretch; }
   .panel-footer > .button, .footer-actions .button { flex: 1; }
   .footer-actions { flex: 1; }
+}
+
+.workspace { display:grid; grid-template-columns:210px minmax(0,1fr); max-width:1480px; margin:auto; align-items:start }
+.workspace .steps { display:grid; position:sticky; top:76px; gap:6px; padding:20px 12px; width:100%; margin:0; border:0 }
+.steps .step-button { justify-content:flex-start; padding:12px; border-radius:12px; gap:8px }
+.steps [aria-current=step], #requirements [aria-pressed=true] { background:var(--accent); color:white }
+.workspace .app-main { width:100%; min-width:0; padding:24px; margin:0 auto }
+#overview,.tools { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px; align-items:center }
+#overview .button { flex:1; background:var(--surface); padding:16px 10px; font-weight:600 }
+.split { display:grid; grid-template-columns:minmax(180px,30%) minmax(0,1fr); gap:20px }
+#requirements .button { width:100%; white-space:normal; text-align:left; justify-content:start; margin-bottom:6px }
+#detail, .record { padding:16px; border:1px solid var(--border); border-radius:14px; margin-bottom:12px; min-width:0; overflow-wrap:anywhere }
+.workspace pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit }
+.workspace label { display:grid; gap:4px; margin:8px 0 }
+.tools > * { flex:1; min-width:130px }
+.workspace select, #projects, .workspace input { max-width:100%; min-width:0; padding:8px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:8px }
+#projects { max-width:170px }
+@media(max-width:900px) {
+ .workspace,.split { display:block }
+ .workspace .steps { position:static; display:flex; overflow:auto; padding:10px }
+ .workspace .app-main { padding:12px }
+ .app-header { position:static; flex-wrap:wrap }
+ .workspace .step-button { flex:none; white-space:nowrap }
+}
+
+.track { position:relative; height:10px; background:var(--surface); margin:6px 0 14px; overflow:hidden; border-radius:5px }
+.track span { position:absolute; height:100%; background:var(--accent); border-right:1px solid var(--surface) }
+
+.workspace .steps { justify-content:stretch }
+.workspace .steps [aria-current=step] .step-check { color:inherit }
+.workspace .step-panel { padding-top:20px }
+.workspace .file-info, .workspace summary, #unassigned { overflow-wrap:anywhere }
+.workspace .tools { align-items:end }
+.workspace .tools input:not([type=checkbox]), .workspace .tools select { width:100% }
+.workspace .tools label:has(input[type=checkbox]) { display:flex; align-items:center; flex-direction:row-reverse; justify-content:start }
+.workspace .record > summary { cursor:pointer; font-weight:600 }
+.workspace .record[open] > summary { margin-bottom:12px }
+.workspace .record[open], #detail { background:var(--surface) }
+.workspace .record .tools { margin:10px 0 }
+#questionList { padding:0 }
+#questionList > button, #quality > button, #agents > button, #detail > button { margin:0 6px 10px 0 }
+#overview .button { border-top:3px solid var(--accent) }
+#overview .button:last-child { border-top-color:var(--warn) }
+@media (prefers-color-scheme:dark) {
+ .steps [aria-current=step], #requirements [aria-pressed=true] { color:#111418 }
+}
+@media(max-width:900px) {
+ .workspace .steps { justify-content:flex-start }
+ .workspace .file-row { flex-wrap:wrap }
+ .workspace .file-info { flex-basis:75% }
+ .workspace .panel-footer { flex-wrap:wrap; gap:10px }
+ #projects { grid-column:1/-1; width:100%; max-width:none }
 }

@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const TPExport = require('../export.js');
+const TPExport = require('../src/modules/export/export.js');
 
 const state = {
   version: 6,
@@ -56,7 +56,7 @@ assert.ok(prompt.includes('"matrix"'));
 assert.ok(prompt.includes('R1'));
 const manyReqs = Array.from({ length: 220 }, (_, index) => ({ id: 'R' + index, title: 'Requirement ' + index, ref: 'URD', text: 'x'.repeat(300) }));
 const longPrompt = TPExport.aiPrompt({ ...state, reqs: manyReqs });
-assert.ok(longPrompt.startsWith('⚠️ Cảnh báo:'));
+assert.deepEqual(JSON.parse(longPrompt).reqs,manyReqs);
 
 const fence = String.fromCharCode(96).repeat(3);
 const ai = TPExport.applyAi(state, fence + 'json\n{"matrix":[{"reqId":"R1","frameBase":"Login","status":"matched","note":"ổn"}],"tasks":[{"title":"Màn Login","type":"screen-new","complexity":"M","reqIds":["R1"],"frameBases":["Login"],"note":""}],"questions":["Xác nhận?"]}\n' + fence);
