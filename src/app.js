@@ -1101,6 +1101,7 @@
   }
 
   function renderDesigns() {
+    byId('macPages').hidden = true;
     const menu = byId('designs');
     menu.replaceChildren();
     const fields = byId('designFields');
@@ -1445,6 +1446,40 @@
     }
   }
 
+  async function readMacFigma() {
+    const button = byId('macFigma');
+    const menu = byId('macPages');
+    const target = state.figmaSources[designIndex];
+    const url = state.figmaUrl.trim();
+    const fileKey = TPFigma.fileKey(url);
+    if (!fileKey) return setFigmaSummary('Nhập link Figma hợp lệ.',true);
+    const fromUrl = new URL(url).searchParams.get('node-id');
+    const nodeId = (target.node || fromUrl || (!menu.hidden && menu.value) || '').replace('-',':');
+    if (!confirm('Đọc '+(nodeId || 'danh sách trang')+' qua Codex và tài khoản Figma trên Mac?')) return;
+    const rawBefore = state.figmaRaw;
+    button.disabled = true;
+    setFigmaSummary('Đang đọc Figma qua Codex…',false);
+    try {
+      const result = await TPMac.request('figma',{fileKey,nodeId});
+      if (state.figmaSources[designIndex] !== target || state.figmaUrl.trim() !== url || rawBefore !== state.figmaRaw) return;
+      if (result.pages) {
+        menu.replaceChildren(new Option('Chọn trang…',''));
+        for (const page of result.pages) menu.add(new Option(page.name,page.id));
+        menu.hidden = false;
+        setFigmaSummary('Chọn trang rồi bấm Đọc qua Codex + Figma lần nữa.',false);
+        return;
+      }
+      const frames = TPMac.frames(result.xml,menu.hidden ? '' : menu.selectedOptions[0]?.text);
+      const raw = JSON.stringify(frames);
+      if (!TPFigma.parse(raw).length) throw Error('Không nhận được tên màn. Hãy chọn frame cụ thể.');
+      if (target.node && !frames.some(f => f.id === nodeId)) target.node = '';
+      state.figmaRaw = raw;
+      byId('figmaRaw').value = raw;
+      recomputeNow();
+    } catch (e) { setFigmaSummary(e.message,true); }
+    finally { button.disabled = false; }
+  }
+
   async function fetchFigma() {
     const button = byId('figmaFetch');
     const url = state.figmaUrl.trim();
@@ -1510,6 +1545,16 @@
       renderAgents();
       save();
     });
+    for (const name of TPMac.installed) {
+      if (state.agents.some(a => a.mode === 'mac' && a.provider === name)) continue;
+      button(box,'+ '+name, () => {
+        const a = {id:crypto.randomUUID(),name,provider:name,role:'BA',mode:'mac',sources:[]};
+        state.agents.push(a);
+        agentId = a.id;
+        renderAgents();
+        save();
+      });
+    }
     byId('copyAiPrompt').onclick = () => showToast('Chọn agent trước.');
     const agent = state.agents.find(a => a.id === agentId) || state.agents[0];
     if (!agent) return appendText(box,'p','Thêm agent và chọn nguồn để tạo prompt.');
@@ -1518,7 +1563,11 @@
     for (const a of state.agents) button(menu,(a === agent ? '✓ ' : '') + a.name, () => { agentId = a.id; renderAgents(); });
     const fields = appendText(box,'div','','tools');
     for (const [key,label] of Object.entries({name:'Tên',provider:'Provider',model:'Model',effort:'Effort',role:'Vai trò',skill:'Skill / chỉ dẫn',job:'Công việc'})) {
-      field(fields,label,agent[key],v => { agent[key] = v; state.revision++; save(); renderAgents(); },key === 'skill' ? 'area' : 'text');
+      const kind = key === 'skill' ? 'area' : agent.mode !== 'mac' ? 'text' :
+        key === 'provider' ? ['Claude','Codex','Antigravity'] :
+        key === 'effort' ? ['','low','medium','high'] : 'text';
+      const control = field(fields,label,agent[key],v => { agent[key] = v.trim(); state.revision++; save(); renderAgents(); },kind);
+      if (key === 'model') control.placeholder = 'Mặc định CLI';
     }
     const assignments = appendText(box,'div','','tools');
     const owners = ['',...TPEstimate.members(state.team),...state.agents.map(a => 'AI · '+a.name)];
@@ -1544,7 +1593,7 @@
     const content = appendText(preview,'pre',parts[0] || '');
     field(box,'Phần','1',v => { content.textContent = parts[Number(v)-1]; },parts.map((_,i) => String(i+1)));
     byId('copyAiPrompt').onclick = () => content.textContent ? copyText(content.textContent) : showToast('Hãy chọn nguồn có dữ liệu.');
-    renderConnection(agent,content);
+    renderConnection(agent,content,parts);
     for (const entry of state.history.slice(-5)) appendText(box,'p',entry.time+' · '+entry.name+' · '+entry.action,'muted');
     if (undo?.project === state.projectId) button(box,'Hoàn tác AI gần nhất', () => {
       if (JSON.stringify(state) !== undo.after) return showToast('Có thay đổi mới. Giữ nguyên để tránh mất dữ liệu.');
@@ -1557,9 +1606,48 @@
     });
   }
 
-  function renderConnection(agent, content) {
+  function renderMacRun(box,agent,parts) {
+    if (!TPMac.installed.includes(agent.provider)) return appendText(box,'p','Kết nối Mac và chọn CLI đã cài.');
+    const progress = appendText(box,'p',parts.length ? 'Sẵn sàng · '+parts.length+' phần' : 'Chọn nguồn có nội dung ở trên.','muted');
+    let controller;
+    const send = button(box,'Chạy '+agent.provider,async () => {
+      const before = state;
+      const revision = state.revision;
+      if (!parts.length || !confirm('Gửi '+parts.length+' phần từ '+agent.sources.join(', ')+' đến '+agent.provider+' bằng tài khoản CLI trên Mac? Có thể tiêu hao hạn mức.')) return;
+      controller = new AbortController();
+      send.disabled = true;
+      stop.hidden = false;
+      byId('review').replaceChildren();
+      showAiErrors([]);
+      const combined = [];
+      const warnings = [];
+      try {
+        for (const [index,prompt] of parts.entries()) {
+          progress.textContent = agent.provider+' · đang xử lý '+(index+1)+' / '+parts.length;
+          const result = await TPMac.request('analyze',{provider:agent.provider,model:agent.model,effort:agent.effort,prompt},controller.signal);
+          if (before !== state || revision !== state.revision || !box.contains(send)) return;
+          if (result.chunkIndex !== index+1) throw Error('Phản hồi sai thứ tự.');
+          combined.push(...TPAgents.review(state,agent,JSON.stringify(result),warnings));
+        }
+        const unique = [...new Map(combined.map(p=>[JSON.stringify(p),p])).values()];
+        progress.textContent = 'Đã nhận '+unique.length+' đề xuất · xem và chọn bên dưới';
+        if (unique.length) applyAiResult(unique);
+        if (warnings.length) showAiErrors([...new Set(warnings)]);
+      } catch(e) {
+        progress.textContent = controller.signal.aborted ? 'Đã hủy' : 'Không thể hoàn tất';
+        if (!controller.signal.aborted) showAiErrors([e.message]);
+      } finally { send.disabled = !parts.length; stop.hidden = true; }
+    });
+    send.disabled = !parts.length;
+    send.classList.add('button-primary');
+    const stop = button(box,'Hủy',()=>controller?.abort());
+    stop.hidden = true;
+  }
+
+  function renderConnection(agent, content, parts) {
     const box = byId('connection');
-    field(box,'Cách nhận kết quả',agent.mode || 'manual',v => { agent.mode = v; save(); renderAgents(); },['manual','api','local']);
+    field(box,'Cách nhận kết quả',agent.mode || 'manual',v => { agent.mode = v; save(); renderAgents(); },['manual','mac','api','local']);
+    if (agent.mode === 'mac') return renderMacRun(box,agent,parts);
     if (!['api','local'].includes(agent.mode)) return;
     const endpoint = field(box,'Endpoint trung gian, không nhập khóa hoặc query string','',() => {},'url');
     let controller;
@@ -1590,13 +1678,13 @@
     button(box,'Hủy gửi', () => controller?.abort());
   }
 
-  function applyAiResult() {
+  function applyAiResult(accepted) {
     const agent = state.agents.find(a => a.id === agentId);
     const panel = byId('review');
     panel.replaceChildren();
     if (!agent) return showAiErrors(['Chọn agent trước.']);
     try {
-      const proposals = TPAgents.review(state,agent,byId('aiResult').value);
+      const proposals = Array.isArray(accepted) ? accepted : TPAgents.review(state,agent,byId('aiResult').value);
       showAiErrors([]);
       const snapshot = JSON.stringify(state);
       for (const p of proposals) {
@@ -1719,6 +1807,14 @@
       }
     });
 
+    byId('macFigma').onclick = readMacFigma;
+    byId('figmaUrl').addEventListener('input',() => { byId('macPages').hidden = true; });
+    byId('unpairMac').onclick = async () => {
+      if (recomputeTimer) recomputeNow();
+      if (!persistNow()) return;
+      try { await TPMac.request('disconnect'); } catch (_) { showToast('Bridge không phản hồi.'); }
+      location.reload();
+    };
     byId('figmaFetch').addEventListener('click', () => void fetchFigma());
     byId('copyQuestions').addEventListener('click', () => void copyText(state.questions.join('\n')));
 
@@ -1737,6 +1833,7 @@
   window.addEventListener('pagehide', () => { if (recomputeTimer) recomputeNow(); persistNow(); });
   bindInputs();
   bindEvents();
+  TPMac.connect().then(renderAgents);
   try {
     const savedStep = Number(sessionStorage.getItem('taskPlannerV9.step')) || [0,1,3,5][Number(sessionStorage.getItem('taskPlannerV6.step'))];
     const initialStep = [1, 2, 3, 4, 5, 6].includes(savedStep) ? savedStep : 1;

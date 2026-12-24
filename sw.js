@@ -1,5 +1,5 @@
-const CACHE_NAME = 'task-planner-v9-3';
-const APP_SHELL = ['./', './index.html', './src/styles/ui.css', './src/app.js', './src/modules/agents/agents.js', './src/modules/quality/quality.js', './src/core/state.js', './src/modules/sources/ingest.js', './src/modules/requirements/reqparse.js', './src/modules/figma/figma.js', './src/modules/comparison/compare.js', './src/modules/planning/estimate.js', './src/modules/export/export.js', './manifest.webmanifest', './samples/URD-mau.md', './samples/figma-danh-sach.txt'];
+const CACHE_NAME = 'task-planner-v9-4';
+const APP_SHELL = ['./', './index.html', './src/styles/ui.css', './src/app.js', './src/modules/agents/agents.js', './src/modules/agents/mac.js', './src/modules/quality/quality.js', './src/core/state.js', './src/modules/sources/ingest.js', './src/modules/requirements/reqparse.js', './src/modules/figma/figma.js', './src/modules/comparison/compare.js', './src/modules/planning/estimate.js', './src/modules/export/export.js', './manifest.webmanifest', './samples/URD-mau.md', './samples/figma-danh-sach.txt'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {

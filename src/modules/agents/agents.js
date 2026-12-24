@@ -37,7 +37,7 @@ const TPAgents = (() => {
     },null,2));
   }
 
-  function review(state, agent, raw) {
+  function review(state, agent, raw, warnings) {
     const data = JSON.parse(raw.trim().replace(/^["'\x60]{3}(?:json)?|["'\x60]{3}$/gi,''));
     const count = chunks(state,agent).length;
     if (!count || data.projectId !== state.projectId || data.revision !== state.revision ||
@@ -58,7 +58,12 @@ const TPAgents = (() => {
     })) {
       if (!Array.isArray(data[key] ?? [])) throw Error('Sai danh sách ' + key);
       for (const item of data[key] || []) {
-        if (!item || !validate(item)) throw Error('Kiểm tra lại ' + key + ' — sai schema, trùng task hoặc đụng dữ liệu thủ công.');
+        if (!item || !validate(item)) {
+          const message = 'Bỏ đề xuất ' + key + ' — sai schema, trùng task hoặc đụng dữ liệu thủ công.';
+          if (!warnings) throw Error(message);
+          warnings.push(message);
+          continue;
+        }
         proposals.push({key,item});
       }
     }

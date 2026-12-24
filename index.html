@@ -38,17 +38,22 @@
 <button type="button" class="step-button" data-step="4"><span class="step-number">4</span>BA & QC<span class="step-check" hidden>✓</span></button>
 <button type="button" class="step-button" data-step="5"><span class="step-number">5</span>Task & Timeline<span class="step-check" hidden>✓</span></button>
 <button type="button" class="step-button" data-step="6"><span class="step-number">6</span>Xuất kết quả<span class="step-check" hidden>✓</span></button>
-</nav><main class="app-main"><div id="overview"></div>      <details class="disclosure">
+</nav><main class="app-main"><div id="overview"></div>
+      <div class="tools">
+        <a id="pairMac" class="button button-secondary" rel="noreferrer">Kết nối Mac</a>
+        <span id="macStatus" role="status">Mở Task Planner Bridge trên Mac để dùng CLI và Figma.</span>
+        <button id="unpairMac" class="button" hidden>Ngắt kết nối</button>
+      </div>
+      <details class="disclosure">
         <summary>AI Agent · tùy chọn</summary>
         <div id="agents"></div>
-        <div id="connection"></div>
+        <div id="connection"></div><div id="aiErrors" class="error-list" role="alert" hidden></div>
         <div id="chunks"></div>
-        <p>1. Sao chép prompt và dán vào Claude hoặc ChatGPT.</p>
+        <details id="manualAi"><summary>Nhập hoặc sao chép thủ công</summary>
         <button id="copyAiPrompt" class="button button-secondary" type="button">Sao chép prompt</button>
         <label for="aiResult">Dán kết quả JSON vào đây</label>
         <textarea id="aiResult" rows="6" placeholder="Dán kết quả đối chiếu vào đây"></textarea>
-        <div id="aiErrors" class="error-list" role="alert" hidden></div>
-        <button id="applyAi" class="button button-secondary" type="button">Xem đề xuất</button><div id="review"></div>
+        <button id="applyAi" class="button button-secondary" type="button">Xem đề xuất</button></details><div id="review"></div>
       </details>
 
     <section class="step-panel" data-panel="1" aria-labelledby="step1Title">
@@ -107,6 +112,7 @@
         <h2 id="figmaTitle">Figma</h2>
         <div class="tools"><select id="designs" aria-label="Nguồn Figma"></select><button id="newDesign" class="button">+ Figma</button><button id="removeDesign" class="button">Bỏ nguồn</button></div><div class="tools" id="designFields"></div><label for="figmaUrl">Link file Figma</label>
         <input id="figmaUrl" type="url" placeholder="https://www.figma.com/design/…">
+        <div class="tools"><button id="macFigma" class="button button-primary" hidden>Đọc qua Codex + Figma</button><select id="macPages" aria-label="Trang Figma" hidden></select></div>
         <label for="figmaRaw">Danh sách màn</label>
         <textarea id="figmaRaw" rows="5" placeholder="Dán JSON Figma, output get_metadata, hoặc mỗi dòng một tên màn"></textarea>
         <details class="disclosure nested-disclosure">
@@ -191,6 +197,7 @@
   <script src="src/core/state.js"></script>
   <script src="src/modules/agents/agents.js"></script>
   <script src="src/modules/quality/quality.js"></script>
+  <script src="src/modules/agents/mac.js"></script>
   <script src="src/app.js"></script>
 </body>
 </html>

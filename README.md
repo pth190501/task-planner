@@ -11,11 +11,19 @@
 5. Rà task, phụ thuộc và tiến độ. Lịch bắt đầu sau hôm nay, mỗi phụ thuộc bàn giao sang ngày tiếp theo. Dùng định dạng YYYY-MM-DD cho ngày nghỉ.
 6. Xuất Markdown, Mermaid, Excel, ZIP hoặc JSON.
 
-## Agent tùy chọn
+## Ghép nối với Mac
 
-Chọn nguồn, xem từng phần và sao chép prompt. Dán JSON đúng schema rồi chọn đề xuất. Chỉ hoàn tác lần áp dụng gần nhất khi chưa sửa thêm trong phiên.
+1. Dùng Node.js 22 trở lên và đăng nhập các CLI cần dùng ở ~/.local/bin/claude, codex hoặc agy. Kiểm tra Codex đã kết nối Figma nếu muốn đọc thiết kế.
+2. Mở **bridge/Start.command** trên Mac rồi chọn **Ghép nối và mở Task Planner**. Khi bridge đang chạy, có thể bấm **Kết nối Mac** trên web. Cho phép truy cập mạng cục bộ nếu trình duyệt hỏi.
+3. Trong **AI Agent**, bấm **+ Claude**, **+ Codex** hoặc **+ Antigravity**. Chọn nguồn, nhập công việc và bấm **Chạy**. Để trống model và effort để dùng mặc định CLI. Duyệt các đề xuất trước khi áp dụng.
+4. Trong **Figma**, dán link rồi bấm **Đọc qua Codex + Figma**. Với link không có node, chọn trang từ danh sách và bấm đọc lần nữa. Metadata gồm cây giao diện và tên lớp. Khi file lớn hãy chọn frame cụ thể. Tên lớp có thể khác chữ hiển thị.
+5. Chọn **Ngắt kết nối** khi xong. Phiên chỉ giữ trong bộ nhớ tab, hết hạn sau 8 giờ hoặc khi tải lại. Bridge chạy trong phiên đăng nhập macOS hiện tại. Để dừng dịch vụ, dùng lệnh dưới đây.
 
-API cần endpoint HTTPS. Local dùng HTTP hoặc HTTPS trên loopback. Dịch vụ do người dùng cấu hình phải hỗ trợ CORS cho origin của app, nhận POST JSON `{provider,model,effort,prompt}` và trả thẳng JSON theo schema trong prompt. Chưa kèm dịch vụ hoặc adapter riêng cho từng nhà cung cấp. Cấu hình thông tin xác thực phía dịch vụ. Không dán khóa vào URL, prompt hay nguồn tài liệu.
+    launchctl remove local.taskplanner.bridge
+
+Bridge chỉ nghe tại 127.0.0.1:19431. Bản phát triển dùng node bridge/server.cjs --dev với web tại http://127.0.0.1:18937 và cổng bridge 19432. Không đưa khóa vào URL thiết kế, prompt hay cấu hình agent. Mã ghép nối dùng một lần, hết hạn sau hai phút. Không chia sẻ trang ghép nối. Agent dùng tài khoản CLI, có thể tiêu hao hạn mức và lưu lịch sử theo chính sách của từng dịch vụ. Bridge không chạy ứng dụng desktop hoặc tiếp tục hội thoại cũ.
+
+Chế độ manual vẫn hỗ trợ nhập JSON. Hai chế độ api và local dành cho endpoint tùy chỉnh nhận POST JSON gồm provider, model, effort, prompt và trả thẳng JSON theo schema của prompt.
 
 ## Định dạng và giới hạn
 
@@ -25,7 +33,7 @@ Thư viện đọc file được tải từ cdnjs khi cần. Sau khi trình duy�
 
 ## Dữ liệu Figma
 
-Có thể dùng một trong ba cách:
+Ngoài kết nối Mac, có ba cách khác.
 
 1. Dán JSON từ Figma REST.
 2. Dán output metadata của Figma MCP hoặc danh sách tên màn, mỗi dòng một tên.
@@ -68,7 +76,7 @@ Mỗi trạng thái Figma thêm 0,25 ngày. Buffer rủi ro: Low 10%, Medium 25%
 
 ## Quyền riêng tư
 
-Dự án được lưu trong localStorage. Nút tải Figma gọi Figma API. Chế độ AI thủ công không tự gửi dữ liệu. Chế độ kết nối chỉ gửi phần đã chọn sau xác nhận. Nguồn đã chọn có thể chứa cả nội dung ngoài phạm vi task. Kiểm tra trước khi chia sẻ file xuất.
+Dự án được lưu trong localStorage. Nút tải Figma gọi Figma API. Chế độ AI thủ công không tự gửi dữ liệu. Chế độ Mac phân tích lần lượt mọi phần của nguồn được chọn sau khi xác nhận. Endpoint tùy chỉnh chỉ nhận phần đang xem. Nguồn đã chọn có thể chứa cả nội dung ngoài phạm vi task. Kiểm tra trước khi chia sẻ file xuất.
 
 Giao diện hiển thị dung lượng ước tính của project đang lưu. Nếu trình duyệt hết dung lượng, hãy xuất JSON và giảm bớt tài liệu đã thêm.
 
