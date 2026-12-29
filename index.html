@@ -7,8 +7,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="data:,">
   <title>Task Planner V9</title>
-  <link rel="stylesheet" href="src/styles/ui.css">
-  <script src="src/theme.js"></script>
+  <link rel="stylesheet" href="src/styles/ui.css?v=6">
+  <script src="src/theme.js?v=6"></script>
 </head>
 <body>
   <header class="app-header">
@@ -33,12 +33,23 @@
         <option value="sakura">Hồng anh đào</option>
         <option value="peach">Hồng đào sữa</option>
         <option value="rose-night">Hồng đêm</option>
+        <option value="valentine">Valentine</option>
+        <option value="rose-pine-dawn">Rosé Pine Dawn</option>
+        <option value="catppuccin-latte">Catppuccin Latte</option>
+        <option value="catppuccin-mocha">Catppuccin Mocha (tối)</option>
+        <option value="dracula">Dracula (tối)</option>
+        <option value="synthwave">Synthwave (tối)</option>
       </optgroup>
       <optgroup label="Màu khác">
         <option value="lavender">Tím oải hương</option>
         <option value="mint">Xanh bạc hà</option>
         <option value="ocean">Đại dương</option>
         <option value="forest">Rừng đêm</option>
+        <option value="cupcake">Cupcake</option>
+        <option value="nord">Nord</option>
+        <option value="caramellatte">Caramel Latte</option>
+        <option value="lemonade">Lemonade</option>
+        <option value="coffee">Coffee (tối)</option>
       </optgroup>
     </select>
     <details id="exportMenu" class="export-menu">
@@ -62,9 +73,9 @@
 <button type="button" class="step-button" data-step="5"><span class="step-number">5</span>Task & Timeline<span class="step-check" hidden>✓</span></button>
 <button type="button" class="step-button" data-step="6"><span class="step-number">6</span>Xuất kết quả<span class="step-check" hidden>✓</span></button>
 </nav><main class="app-main"><div class="cloud-banner">
-        <button id="blowBubbles" class="button" type="button">Phun bong bóng</button>
+        <div class="cloud-copy"><strong id="bannerTitle"></strong><button id="blowBubbles" class="button" type="button">Phun bong bóng</button></div>
         <svg viewBox="0 0 240 150" width="200" height="125" aria-hidden="true">
-          <defs><linearGradient id="cloudFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff7fa"/><stop offset="1" stop-color="#f3b6d8"/></linearGradient></defs>
+          <defs><linearGradient id="cloudFill" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="134"><stop offset="0" stop-color="#fff7fa"/><stop offset="1" stop-color="#f3b6d8"/></linearGradient></defs>
           <g fill="url(#cloudFill)"><circle cx="62" cy="88" r="38"/><circle cx="110" cy="62" r="48"/><circle cx="166" cy="74" r="40"/><circle cx="194" cy="100" r="30"/><rect x="34" y="88" width="180" height="46" rx="23"/></g>
           <g fill="#4b2f55"><ellipse cx="102" cy="88" rx="6" ry="8"/><ellipse cx="146" cy="88" rx="6" ry="8"/></g>
           <g fill="#fff"><circle cx="104" cy="85" r="2"/><circle cx="148" cy="85" r="2"/></g>
@@ -233,6 +244,6 @@
   <script src="src/modules/agents/agents.js"></script>
   <script src="src/modules/quality/quality.js"></script>
   <script src="src/modules/agents/mac.js"></script>
-  <script src="src/app.js"></script>
+  <script src="src/app.js?v=6"></script>
 </body>
 </html>

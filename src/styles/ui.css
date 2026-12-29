@@ -262,6 +262,20 @@ tbody tr:last-child td { border-bottom: 0; }
 [data-theme="rose-night"] { --bg: #1e1218; --surface: #2a1a22; --border: #452b37; --text: #fbe7ef; --muted: #c6a1b1; --accent: #f48fb1; --on-accent: #1e1218; }
 [data-theme="ocean"] { --bg: #0c1824; --surface: #132434; --border: #24394d; --text: #dcecf7; --muted: #93adc2; --accent: #38bdf8; --on-accent: #0c1824; }
 [data-theme="forest"] { --bg: #101a14; --surface: #18261d; --border: #2a3d30; --text: #e1efe5; --muted: #95ad9c; --accent: #6ee7a0; --on-accent: #101a14; }
+/* Bộ màu mã nguồn mở, giấy phép MIT; vài màu chữ và nút được chỉnh độ sáng để đạt tương phản 4.5:1.
+   daisyUI 5.8.3 © 2020 Pouya Saadeghi: valentine, cupcake, nord, caramellatte, lemonade, dracula, synthwave, coffee.
+   Rosé Pine 4.0.1 © mvllow. Catppuccin 1.8.0 © 2021 Catppuccin. */
+[data-theme="valentine"] { --bg: #fcf2f8; --surface: #f9e4f0; --border: #f9cbe5; --text: #b80050; --muted: #b8316f; --accent: #ca0076; --accent-fill: #de0686; --on-accent: #ffffff; --ok: #166534; --warn: #8a3b08; --miss: #9a3412; --none: #4b5563; }
+[data-theme="cupcake"] { --bg: #faf7f5; --surface: #efeae6; --border: #e7e2df; --text: #291334; --muted: #64536a; --accent: #007664; --accent-fill: #44ebd3; --on-accent: #005d58; --ok: #166534; --warn: #8a3b08; --miss: #9a3412; --none: #4b5563; }
+[data-theme="nord"] { --bg: #eceff4; --surface: #e5e9f0; --border: #d8dee9; --text: #2e3440; --muted: #626771; --accent: #476993; --accent-fill: #5e81ac; --on-accent: #03060b; --ok: #166534; --warn: #8a3b08; --miss: #9a3412; --none: #4b5563; }
+[data-theme="caramellatte"] { --bg: #fff7ed; --surface: #feecd3; --border: #ffd6a7; --text: #7c2808; --muted: #995b41; --accent: #000000; --accent-fill: #000000; --on-accent: #ffffff; --ok: #166534; --warn: #8a3b08; --miss: #9a3412; --none: #4b5563; }
+[data-theme="lemonade"] { --bg: #f8fdef; --surface: #e1e6d9; --border: #cbcfc3; --text: #151614; --muted: #555751; --accent: #1e7400; --accent-fill: #419400; --on-accent: #010800; --ok: #166534; --warn: #8a3b08; --miss: #9a3412; --none: #4b5563; }
+[data-theme="rose-pine-dawn"] { --bg: #faf4ed; --surface: #f2e9e1; --border: #dfdad9; --text: #4d486f; --muted: #6a657e; --accent: #9d4f66; --accent-fill: #ac5c73; --on-accent: #ffffff; --ok: #166534; --warn: #8a3b08; --miss: #9a3412; --none: #4b5563; }
+[data-theme="catppuccin-latte"] { --bg: #eff1f5; --surface: #e6e9ef; --border: #bcc0cc; --text: #474a63; --muted: #636679; --accent: #a93a8f; --accent-fill: #ea76cb; --on-accent: #11111b; --ok: #166534; --warn: #8a3b08; --miss: #9a3412; --none: #4b5563; }
+[data-theme="dracula"] { color-scheme: dark; --bg: #282a36; --surface: #232530; --border: #4d4f58; --text: #f8f8f3; --muted: #bebebe; --accent: #ff79c6; --accent-fill: #ff79c6; --on-accent: #16050e; --ok: #4ade80; --warn: #fbbf24; --miss: #fb923c; --none: #9ca3af; }
+[data-theme="synthwave"] { color-scheme: dark; --bg: #09002f; --surface: #120b3d; --border: #1c184b; --text: #a1b1ff; --muted: #767fc5; --accent: #f861b4; --accent-fill: #f861b4; --on-accent: #500323; --ok: #4ade80; --warn: #fbbf24; --miss: #fb923c; --none: #9ca3af; }
+[data-theme="coffee"] { color-scheme: dark; --bg: #261b25; --surface: #1e151d; --border: #433330; --text: #caa466; --muted: #a18258; --accent: #db924c; --accent-fill: #db924c; --on-accent: #110802; --ok: #4ade80; --warn: #fbbf24; --miss: #fb923c; --none: #9ca3af; }
+[data-theme="catppuccin-mocha"] { color-scheme: dark; --bg: #1e1e2e; --surface: #181825; --border: #45475a; --text: #cdd6f4; --muted: #9ca2bd; --accent: #f5c2e7; --accent-fill: #f5c2e7; --on-accent: #11111b; --ok: #4ade80; --warn: #fbbf24; --miss: #fb923c; --none: #9ca3af; }
 [data-theme="contrast"] { --bg: #ffffff; --surface: #ffffff; --border: #000000; --text: #000000; --muted: #1f1f1f; --accent: #0033b3; --ok: #005a1e; --warn: #6b3500; --miss: #8a1c00; --none: #333333; }
 [data-theme="contrast"] :focus-visible { outline-width: 3px; }
 [data-theme="cloud"] { --bg: #fff9f7; --surface: #fdeef0; --border: #efccd6; --text: #33294d; --muted: #4c4366; --accent: #962c4d; --accent-fill: #f2a5b1; --on-accent: #33294d; --chrome: #a5d0dc; --ok: #14532d; --warn: #7c3305; --miss: #862c0e; --none: #4b5563; --shadow: 0 6px 18px rgb(120 80 130 / 16%); }
@@ -269,10 +283,15 @@ tbody tr:last-child td { border-bottom: 0; }
 .cloud-banner, #bubbles { display: none; }
 [data-theme="cloud"] body { background: linear-gradient(180deg, #a5d0dc, #e6dbe8 45%, #fbe3df) fixed; }
 [data-theme="cloud"] .app-header { border-color: transparent; background: var(--chrome); }
-[data-theme="cloud"] .cloud-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 12px 24px; border-radius: 24px; background: linear-gradient(120deg, #86bccd, #c9d2e2 60%, #f4ccd6); box-shadow: var(--shadow); }
+[data-theme="cloud"] .cloud-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: -20px; padding: 16px 28px 44px; border-radius: 28px; background: linear-gradient(120deg, #86bccd, #c9d2e2 60%, #f4ccd6); box-shadow: var(--shadow); }
 [data-theme="cloud"] .button, [data-theme="cloud"] .filter-chip { border-radius: 999px; box-shadow: var(--shadow); }
 [data-theme="cloud"] #requirements .button { border-radius: 16px; }
-[data-theme="cloud"] #overview .button { justify-content: flex-start; padding: 20px 16px; border: 0; border-radius: 18px; background: var(--bg); font-size: 17px; white-space: normal; }
+.cloud-copy { display: grid; flex: 1 1 200px; justify-items: start; gap: 12px; min-width: 0; }
+.cloud-copy strong { font-size: 32px; line-height: 1.2; overflow-wrap: anywhere; }
+[data-theme="cloud"] #overview { align-items: stretch; padding: 0 20px; }
+[data-theme="cloud"] #overview .button { display: grid; flex: 1 1 110px; justify-items: start; place-content: start; gap: 0; padding: 12px 16px; border: 0; border-radius: 18px; background: var(--bg); color: var(--muted); font-weight: 500; text-align: left; white-space: normal; }
+[data-theme="cloud"] #overview b { color: var(--text); font-size: 24px; line-height: 1.3; }
+[data-theme="cloud"] #overview i { display: none; }
 [data-theme="cloud"] :is(.disclosure, .form-section, .question-section, .table-scroll, .file-row, .record, #detail) { border-radius: 22px; background: var(--bg); box-shadow: var(--shadow); }
 [data-theme="cloud"] :is(input, textarea, select) { border-radius: 14px; }
 [data-theme="cloud"] #bubbles { position: fixed; z-index: 20; inset: 0; display: block; overflow: hidden; pointer-events: none; }

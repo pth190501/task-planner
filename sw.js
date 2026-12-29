@@ -1,10 +1,13 @@
-const CACHE_NAME = 'task-planner-v9-5';
-const APP_SHELL = ['./', './index.html', './src/styles/ui.css', './src/theme.js', './src/app.js', './src/modules/agents/agents.js', './src/modules/agents/mac.js', './src/modules/quality/quality.js', './src/core/state.js', './src/modules/sources/ingest.js', './src/modules/requirements/reqparse.js', './src/modules/figma/figma.js', './src/modules/comparison/compare.js', './src/modules/planning/estimate.js', './src/modules/export/export.js', './manifest.webmanifest', './samples/URD-mau.md', './samples/figma-danh-sach.txt'];
+const CACHE_NAME = 'task-planner-v9-6';
+const APP_SHELL = ['./', './index.html', './src/styles/ui.css?v=6', './src/theme.js?v=6', './src/app.js?v=6', './src/modules/agents/agents.js', './src/modules/agents/mac.js', './src/modules/quality/quality.js', './src/core/state.js', './src/modules/sources/ingest.js', './src/modules/requirements/reqparse.js', './src/modules/figma/figma.js', './src/modules/comparison/compare.js', './src/modules/planning/estimate.js', './src/modules/export/export.js', './manifest.webmanifest', './samples/URD-mau.md', './samples/figma-danh-sach.txt'];
+
+// Pages cho trình duyệt giữ file 10 phút; không hỏi lại server thì HTML mới sẽ chạy với CSS/JS cũ.
+const REVALIDATE = { cache: 'no-cache' };
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await Promise.allSettled(APP_SHELL.map((file) => cache.add(file)));
+    await Promise.allSettled(APP_SHELL.map((file) => cache.add(new Request(file, { cache: 'reload' }))));
     await self.skipWaiting();
   })());
 });
@@ -24,7 +27,7 @@ self.addEventListener('fetch', (event) => {
   if (sameOrigin && request.mode === 'navigate') {
     event.respondWith((async () => {
       try {
-        const response = await fetch(request);
+        const response = await fetch(request, REVALIDATE);
         if (response.ok) (await caches.open(CACHE_NAME)).put('./index.html', response.clone());
         return response;
       } catch (error) {
@@ -50,7 +53,7 @@ self.addEventListener('fetch', (event) => {
   if (sameOrigin) {
     event.respondWith((async () => {
       try {
-        const response = await fetch(request);
+        const response = await fetch(request, REVALIDATE);
         if (response.ok) (await caches.open(CACHE_NAME)).put(request, response.clone());
         return response;
       } catch (error) {

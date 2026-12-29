@@ -1054,8 +1054,12 @@
     for (const [n, label, step] of [[state.reqs.length,'Yêu cầu',2],[state.frames.length,'Màn',3],
       [state.ba.filter(q => q.status !== 'Đã trả lời').length,'BA đang mở',4],[state.cases.length,'Test case',4],
       [state.reqs.filter(r => r.review).length + state.retired.length,'Cần rà soát',2]]) {
-      button(panel, n + ' · ' + label, () => go(step,true));
+      const card = button(panel, '', () => go(step,true));
+      appendText(card, 'b', n);
+      appendText(card, 'i', '·');
+      appendText(card, 'span', label);
     }
+    byId('bannerTitle').textContent = state.project || 'Chưa đặt tên';
     const projects = byId('projects');
     projects.replaceChildren(new Option(state.project || 'Chưa đặt tên',state.projectId));
     try {
