@@ -22,6 +22,8 @@ const TPMac = (() => {
     link.href = base;
     if (!code) return;
     const label = document.getElementById('macStatus');
+    // Mở sẵn mục chứa trạng thái để người vừa ghép nối thấy kết quả.
+    label.closest('details').open = true;
     label.textContent = 'Đang kết nối Mac…';
     try {
       const result = await request('pair');

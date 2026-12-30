@@ -92,6 +92,31 @@
     };
   }
 
+  // CSV để nhập vào Jira. Original Estimate của Jira tính bằng giây, ở đây 1 ngày công = 8 giờ.
+  function jira(state) {
+    const reqById = new Map(reqList(state).map((req) => [req.id, req]));
+    const quote = (item) => {
+      let text = String(item ?? '');
+      // Ô mở đầu bằng = + - @ có thể bị Excel chạy như công thức.
+      if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    const rows = [['Issue Type', 'Summary', 'Description', 'Priority', 'Assignee', 'Original Estimate', 'Labels']];
+    const tasks = Array.isArray(state.tasks) ? state.tasks : [];
+    for (const task of tasks.filter((item) => item.type !== 'pending')) {
+      const reqs = (task.reqIds || []).map((id) => reqById.get(id)).filter(Boolean);
+      const description = [
+        ...reqs.map((req) => req.title + ' (' + (req.ref || 'không rõ nguồn') + ')\n' + (req.text || '')),
+        (task.frameBases || []).length ? 'Màn: ' + task.frameBases.join(', ') : '',
+        (task.dependsOn || []).length ? 'Phụ thuộc: ' + task.dependsOn.join(', ') : '',
+        task.note || ''
+      ].filter(Boolean).join('\n\n');
+      rows.push(['Task', task.id + ' · ' + task.title, description, ['High', 'Medium', 'Low'].includes(task.risk) ? task.risk : 'Medium',
+        task.owner || '', Math.round((Number(task.days) || 0) * 8 * 3600), task.type]);
+    }
+    return rows.map((row) => row.map(quote).join(',')).join('\r\n');
+  }
+
   function workbook(state,summary,xlsx) {
     const book = xlsx.utils.book_new();
     for (const [name,rows] of Object.entries(report(state,summary))) {
@@ -408,7 +433,7 @@
     return copy;
   }
 
-  const api = { workbook, flow, markdown, handoffFiles, aiPrompt, applyAi, safeState };
+  const api = { jira, workbook, flow, markdown, handoffFiles, aiPrompt, applyAi, safeState };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TPExport = api;
 })(typeof self !== 'undefined' ? self : this);

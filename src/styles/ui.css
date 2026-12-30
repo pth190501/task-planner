@@ -1,4 +1,8 @@
-:root {
+:root { font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+:root[data-size="s"] { font-size: 13.5px; }
+:root[data-size="l"] { font-size: 17.5px; }
+/* Mặc định = theme sáng. Đặt trên [data-theme] để thẻ xem trước trong bảng chọn không kế thừa màu đang dùng. */
+:root, [data-theme] {
   color-scheme: light;
   --bg: #ffffff;
   --surface: #f6f7f9;
@@ -7,18 +11,22 @@
   --muted: #66707a;
   --accent: #2563eb;
   --accent-fill: var(--accent);
+  --accent-2: var(--accent);
+  --fill-2: var(--accent-fill);
   --on-accent: #fff;
   --chrome: var(--bg);
   --ok: #15803d;
   --warn: #b45309;
   --miss: #c2410c;
   --none: #6b7280;
-  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+@supports (color: oklch(from red l c h)) {
+  :root, [data-theme] { --accent-2: oklch(from var(--accent) l c calc(h + 70)); --fill-2: oklch(from var(--accent-fill) l c calc(h + 40)); }
 }
 
 * { box-sizing: border-box; }
 body { min-width: 320px; min-height: 100vh; margin: 0; background: var(--bg); color: var(--text); }
-button, input, textarea { font: inherit; }
+button, input, textarea, select { font: inherit; }
 button { color: inherit; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible, [tabindex="0"]:focus-visible, [tabindex="-1"]:focus {
   outline: 2px solid var(--accent);
@@ -173,7 +181,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; clip-path: inset(50%) !important; }
 
 @media (max-width: 639px) {
-  .app-header { display: grid; grid-template: "brand new export" auto "project project project" auto / minmax(0, 1fr) auto auto; gap: 8px; padding: 8px 16px; }
+  .app-header { display: grid; grid-template: "brand theme export" auto "projects projects new" auto "project project project" auto / minmax(0, 1fr) auto auto; gap: 8px; padding: 8px 16px; }
   .brand { grid-area: brand; }
   .project-field { grid-area: project; min-width: 0; margin: 0; }
   .project-field input { max-width: none; }
@@ -200,15 +208,14 @@ tbody tr:last-child td { border-bottom: 0; }
 .steps [aria-current=step], #requirements [aria-pressed=true] { background:var(--accent-fill); color:var(--on-accent) }
 .workspace .app-main { width:100%; min-width:0; padding:24px; margin:0 auto }
 #overview,.tools { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px; align-items:center }
-#overview .button { flex:1; background:var(--surface); padding:16px 10px; font-weight:600 }
 .split { display:grid; grid-template-columns:minmax(180px,30%) minmax(0,1fr); gap:20px }
 #requirements .button { width:100%; white-space:normal; text-align:left; justify-content:start; margin-bottom:6px }
 #detail, .record { padding:16px; border:1px solid var(--border); border-radius:14px; margin-bottom:12px; min-width:0; overflow-wrap:anywhere }
 .workspace pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit }
 .workspace label { display:grid; gap:4px; margin:8px 0 }
 .tools > * { flex:1; min-width:130px }
-.workspace select, #projects, #theme, .workspace input { max-width:100%; min-width:0; padding:8px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:8px }
-#projects, #theme { max-width:170px }
+.workspace select, #projects, .workspace input { max-width:100%; min-width:0; padding:8px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:8px }
+#projects { max-width:170px }
 @media(max-width:900px) {
  .workspace,.split { display:block }
  .workspace .steps { position:static; display:flex; overflow:auto; padding:10px }
@@ -217,8 +224,6 @@ tbody tr:last-child td { border-bottom: 0; }
  .workspace .step-button { flex:none; white-space:nowrap }
 }
 
-.track { position:relative; height:10px; background:var(--surface); margin:6px 0 14px; overflow:hidden; border-radius:5px }
-.track span { position:absolute; height:100%; background:var(--accent-fill); border-right:1px solid var(--surface) }
 
 .workspace .steps { justify-content:stretch }
 #macStatus { flex:3; overflow-wrap:anywhere; color:var(--muted) }
@@ -239,24 +244,22 @@ tbody tr:last-child td { border-bottom: 0; }
 .workspace .record .tools { margin:10px 0 }
 #questionList { padding:0 }
 #questionList > button, #quality > button, #agents > button, #detail > button { margin:0 6px 10px 0 }
-#overview .button { border-top:3px solid var(--accent) }
-#overview .button:last-child { border-top-color:var(--warn) }
 @media(max-width:900px) {
  .workspace .steps { justify-content:flex-start }
  .workspace .file-row { flex-wrap:wrap }
  .workspace .file-info { flex-basis:75% }
  .workspace .panel-footer { flex-wrap:wrap; gap:10px }
- #projects, #theme { grid-column:1/-1; width:100%; max-width:none }
+ #projects { grid-column:1/-1; width:100%; max-width:none }
 }
 
-/* Theme: chọn ở header, gán vào <html data-theme> bởi src/theme.js. "light" là :root. */
+/* Theme: chọn trong bảng giao diện, gán vào <html data-theme> bởi src/theme.js. "light" là mặc định ở trên. */
 [data-theme="paper"], [data-theme="sakura"], [data-theme="peach"], [data-theme="lavender"], [data-theme="mint"] { --ok: #166534; --warn: #8a3b08; --miss: #9a3412; --none: #4b5563; }
 [data-theme="paper"] { --bg: #faf4e8; --surface: #f1e8d6; --border: #ddd0b6; --text: #3d3326; --muted: #675a47; --accent: #85561c; --on-accent: #fff; }
 [data-theme="sakura"] { --bg: #fff5f8; --surface: #ffe9f0; --border: #f3ccd9; --text: #3b1f2b; --muted: #7a4d60; --accent: #c2185b; --on-accent: #fff; }
 [data-theme="peach"] { --bg: #fff7f3; --surface: #ffece4; --border: #f2d0c3; --text: #40251f; --muted: #7c5147; --accent: #b23558; --on-accent: #fff; }
 [data-theme="lavender"] { --bg: #f8f6ff; --surface: #eeeafd; --border: #d8d0f3; --text: #261f3d; --muted: #5d5480; --accent: #6d4bc4; --on-accent: #fff; }
 [data-theme="mint"] { --bg: #f2fbf7; --surface: #e2f5ec; --border: #c2e4d5; --text: #12302a; --muted: #47685f; --accent: #0f766e; --on-accent: #fff; }
-[data-theme="dark"], [data-theme="oled"], [data-theme="rose-night"], [data-theme="ocean"], [data-theme="forest"] { color-scheme: dark; --ok: #4ade80; --warn: #fbbf24; --miss: #fb923c; --none: #9ca3af; }
+[data-theme="dark"], [data-theme="oled"], [data-theme="rose-night"], [data-theme="ocean"], [data-theme="forest"], [data-theme="midnight"], [data-theme="aurora"], [data-theme="sunset"], [data-theme="cyber"], [data-theme="tokyo-night"], [data-theme="gruvbox"], [data-theme="colorblind-dark"] { color-scheme: dark; --ok: #4ade80; --warn: #fbbf24; --miss: #fb923c; --none: #9ca3af; }
 [data-theme="dark"] { --bg: #111418; --surface: #1a1e23; --border: #2a3038; --text: #e6e8eb; --muted: #9aa3ad; --accent: #60a5fa; --on-accent: #111418; }
 [data-theme="oled"] { --bg: #000000; --surface: #0e0e0e; --border: #2b2b2b; --text: #e8e8e8; --muted: #9d9d9d; --accent: #8ab4ff; --on-accent: #000000; }
 [data-theme="rose-night"] { --bg: #1e1218; --surface: #2a1a22; --border: #452b37; --text: #fbe7ef; --muted: #c6a1b1; --accent: #f48fb1; --on-accent: #1e1218; }
@@ -280,26 +283,24 @@ tbody tr:last-child td { border-bottom: 0; }
 [data-theme="contrast"] :focus-visible { outline-width: 3px; }
 [data-theme="cloud"] { --bg: #fff9f7; --surface: #fdeef0; --border: #efccd6; --text: #33294d; --muted: #4c4366; --accent: #962c4d; --accent-fill: #f2a5b1; --on-accent: #33294d; --chrome: #a5d0dc; --ok: #14532d; --warn: #7c3305; --miss: #862c0e; --none: #4b5563; --shadow: 0 6px 18px rgb(120 80 130 / 16%); }
 
-.cloud-banner, #bubbles { display: none; }
+[data-theme="midnight"] { --bg: #0b1020; --surface: #141b33; --border: #29335c; --text: #e5e9fb; --muted: #98a3cc; --accent: #8b9cff; --on-accent: #0b1020; }
+[data-theme="aurora"] { --bg: #070b1a; --surface: #121831; --border: #27305a; --text: #e8ecff; --muted: #a3add6; --accent: #5eead4; --accent-2: #a78bfa; --on-accent: #04131a; }
+[data-theme="sunset"] { --bg: #1f1029; --surface: #2c1739; --border: #4b2a5e; --text: #ffeede; --muted: #d4a9c4; --accent: #ff8a5b; --accent-2: #ff5fa2; --on-accent: #26080f; }
+[data-theme="cyber"] { --bg: #0b0c10; --surface: #15171f; --border: #2e3247; --text: #eafcff; --muted: #93a9b8; --accent: #fcee0a; --accent-2: #00f0ff; --on-accent: #14140a; }
+/* Tokyo Night © enkia, Gruvbox © Pavel Pertsev, Solarized © Ethan Schoonover — giấy phép MIT; vài màu chỉnh độ sáng cho dễ đọc. */
+[data-theme="tokyo-night"] { --bg: #1a1b26; --surface: #24283b; --border: #3b4261; --text: #c0caf5; --muted: #9aa5ce; --accent: #7aa2f7; --accent-2: #bb9af7; --on-accent: #16161e; }
+[data-theme="gruvbox"] { --bg: #282828; --surface: #32302f; --border: #504945; --text: #ebdbb2; --muted: #bdae93; --accent: #fabd2f; --accent-2: #fe8019; --on-accent: #282828; }
+[data-theme="solarized-light"] { --bg: #fdf6e3; --surface: #eee8d5; --border: #d9d2bd; --text: #3f5157; --muted: #53656b; --accent: #1a6591; --on-accent: #fff; --ok: #166534; --warn: #8a3b08; --miss: #9a3412; --none: #4b5563; }
+[data-theme="matcha"] { --bg: #f6f8ee; --surface: #eaf0da; --border: #cfdab5; --text: #28331b; --muted: #55633f; --accent: #4d6b1f; --on-accent: #fff; --ok: #166534; --warn: #8a3b08; --miss: #9a3412; --none: #4b5563; }
+[data-theme="glass"] { --bg: #f3f4ff; --surface: #ffffff; --border: #d9dcf5; --text: #1c1d3a; --muted: #51547a; --accent: #5340d6; --accent-2: #0ea5c6; --on-accent: #fff; }
+/* Mù màu: trạng thái tách bằng xanh dương / vàng / cam, không dựa vào cặp đỏ – xanh lá. */
+[data-theme="colorblind"] { --bg: #ffffff; --surface: #f3f5f7; --border: #cfd6dd; --text: #14181c; --muted: #46505a; --accent: #005a9c; --accent-2: #005a9c; --fill-2: #005a9c; --on-accent: #fff; --ok: #005a9c; --warn: #7a5200; --miss: #a33b00; --none: #555555; }
+[data-theme="colorblind-dark"] { --bg: #0f1419; --surface: #182028; --border: #34414e; --text: #eef2f6; --muted: #aab6c2; --accent: #56b4e9; --accent-2: #56b4e9; --fill-2: #56b4e9; --on-accent: #06121c; --ok: #56b4e9; --warn: #f0e442; --miss: #ff9a57; --none: #b0b0b0; }
+[data-theme="contrast"] { --accent-2: var(--accent); --fill-2: var(--accent-fill); }
+
 [data-theme="cloud"] body { background: linear-gradient(180deg, #a5d0dc, #e6dbe8 45%, #fbe3df) fixed; }
 [data-theme="cloud"] .app-header { border-color: transparent; background: var(--chrome); }
-[data-theme="cloud"] .cloud-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: -20px; padding: 16px 28px 44px; border-radius: 28px; background: linear-gradient(120deg, #86bccd, #c9d2e2 60%, #f4ccd6); box-shadow: var(--shadow); }
 [data-theme="cloud"] .button, [data-theme="cloud"] .filter-chip { border-radius: 999px; box-shadow: var(--shadow); }
 [data-theme="cloud"] #requirements .button { border-radius: 16px; }
-.cloud-copy { display: grid; flex: 1 1 200px; justify-items: start; gap: 12px; min-width: 0; }
-.cloud-copy strong { font-size: 32px; line-height: 1.2; overflow-wrap: anywhere; }
-[data-theme="cloud"] #overview { align-items: stretch; padding: 0 20px; }
-[data-theme="cloud"] #overview .button { display: grid; flex: 1 1 110px; justify-items: start; place-content: start; gap: 0; padding: 12px 16px; border: 0; border-radius: 18px; background: var(--bg); color: var(--muted); font-weight: 500; text-align: left; white-space: normal; }
-[data-theme="cloud"] #overview b { color: var(--text); font-size: 24px; line-height: 1.3; }
-[data-theme="cloud"] #overview i { display: none; }
-[data-theme="cloud"] :is(.disclosure, .form-section, .question-section, .table-scroll, .file-row, .record, #detail) { border-radius: 22px; background: var(--bg); box-shadow: var(--shadow); }
+[data-theme="cloud"] :is(.disclosure, .form-section, .question-section, .table-scroll, .file-row, .record, #detail) { border-radius: 22px; }
 [data-theme="cloud"] :is(input, textarea, select) { border-radius: 14px; }
-[data-theme="cloud"] #bubbles { position: fixed; z-index: 20; inset: 0; display: block; overflow: hidden; pointer-events: none; }
-.bubble { position: absolute; border: 1px solid rgb(255 170 210 / 60%); border-radius: 50%; background: radial-gradient(circle at 30% 30%, rgb(255 255 255 / 90%) 0 7%, rgb(255 255 255 / 8%) 20% 60%, rgb(255 180 215 / 28%)); animation: bubble-float 5s ease-in-out infinite alternate; }
-.bubble-rise { top: 100%; animation: bubble-rise 4s linear forwards; }
-@keyframes bubble-float { to { transform: translateY(-18px); } }
-@keyframes bubble-rise { to { transform: translateY(calc(-100vh - 80px)); } }
-@media (prefers-reduced-motion: reduce) {
-  .bubble { animation: none; }
-  #blowBubbles { display: none; }
-}

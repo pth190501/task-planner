@@ -1,5 +1,7 @@
-(function () {
+(async function () {
   'use strict';
+
+  await TPStore.ready;
 
   const STORAGE_KEY = TPState.STORAGE_KEY;
   const inputKeys = ['project', 'pasted', 'figmaUrl', 'figmaRaw', 'deadline', 'team'];
@@ -27,7 +29,7 @@
   function load() {
     let loaded;
     try {
-      loaded = TPState.migrate(localStorage);
+      loaded = TPState.migrate(TPStore);
     } catch (_) {
       loaded = TPState.migrate(null);
     }
@@ -41,29 +43,68 @@
   let saveTimer;
   let recomputeTimer;
   let toastTimer;
-  let zipPromise;
   let activeFilter = 'all';
   const byId = (id) => document.getElementById(id);
   const toastElement = byId('toast');
 
-  function showToast(message) {
+  function showToast(message, label, action) {
     toastElement.textContent = message;
+    if (action) {
+      const node = appendText(toastElement, 'button', label, 'toast-action');
+      node.type = 'button';
+      node.onclick = () => { toastElement.hidden = true; action(); };
+    }
     toastElement.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toastElement.hidden = true; }, 1800);
+    toastTimer = setTimeout(() => { toastElement.hidden = true; }, action ? 8000 : Math.max(1800, message.length * 60));
+  }
+
+  // Thay prompt/confirm của trình duyệt. Huỷ trả null; có ô nhập trả chuỗi, không thì trả true.
+  function ask(message, { input = false, ok = 'Đồng ý' } = {}) {
+    const dialog = byId('askDialog');
+    if (dialog.open) return Promise.resolve(null);
+    byId('askMessage').textContent = message;
+    const box = byId('askInput');
+    box.hidden = !input;
+    box.value = '';
+    byId('askOk').textContent = ok;
+    dialog.returnValue = '';
+    dialog.showModal();
+    return new Promise((resolve) => dialog.addEventListener('close', () => {
+      resolve(dialog.returnValue === 'ok' ? (input ? box.value : true) : null);
+    }, { once: true }));
+  }
+
+  async function deleteProject() {
+    const name = state.project || 'Chưa đặt tên';
+    if (!await ask('Xoá dự án “' + name + '” khỏi máy này?', { ok: 'Xoá dự án' })) return;
+    if (recomputeTimer) recomputeNow();
+    const doomed = state;
+    const key = stateStorageKey;
+    let next;
+    for (const other of TPStore.keys()) {
+      if (next || !other.startsWith(STORAGE_KEY) || other === key || other === STORAGE_KEY + 'active') continue;
+      try { next = TPState.normalize(JSON.parse(TPStore.getItem(other))); } catch (_) {}
+    }
+    next ||= TPState.defaultState();
+    switchProject(next);
+    if (state !== next) return;
+    TPStore.removeItem(key);
+    renderOverview();
+    showToast('Đã xoá dự án “' + name + '”.', 'Hoàn tác', () => switchProject(doomed));
   }
 
   function persistNow() {
     clearTimeout(saveTimer);
     const serialized = JSON.stringify(state);
     try {
-      localStorage.setItem(stateStorageKey, serialized);
+      TPStore.setItem(stateStorageKey, serialized);
     } catch (error) {
       showToast('Không lưu được, hãy xuất JSON trước khi chuyển dự án.');
       return false;
     }
     try {
-      localStorage.setItem(STORAGE_KEY + 'active', state.projectId);
+      TPStore.setItem(STORAGE_KEY + 'active', state.projectId);
     } catch (_) { showToast('Không lưu được lựa chọn dự án.'); }
     return true;
   }
@@ -127,6 +168,7 @@
     if (next === 2) renderRequirements();
     if (next === 4) renderQuestions();
     if (next === 5) renderTasks();
+    document.body.dataset.view = String(next);
     document.querySelectorAll('[data-panel]').forEach((panel) => {
       panel.hidden = Number(panel.dataset.panel) !== next;
     });
@@ -139,10 +181,16 @@
   }
 
   function renderStepper() {
+    let done = 0;
     document.querySelectorAll('[data-step]').forEach((button) => {
       const check = button.querySelector('.step-check');
-      if (check) check.hidden = !hasStepData(Number(button.dataset.step));
+      const has = hasStepData(Number(button.dataset.step));
+      if (check) check.hidden = !has;
+      if (has) done += 1;
     });
+    // Bước 6 chỉ để xuất nên không tính vào tiến độ.
+    byId('heroRing').style.setProperty('--p', done / 5);
+    byId('heroCount').textContent = done + '/5';
   }
 
   function appendText(parent, tag, text, className) {
@@ -158,6 +206,33 @@
     const label = appendText(parent, 'label', labelText, 'visually-hidden');
     label.htmlFor = id;
     parent.append(control);
+  }
+
+  // File gốc chỉ giữ trong bộ nhớ tab, đủ để chạy OCR ngay sau khi thêm.
+  const originals = new WeakMap();
+  const recognizing = new WeakSet();
+
+  async function recognize(source, node) {
+    const project = state;
+    recognizing.add(source);
+    node.disabled = true;
+    node.textContent = 'Đang tải bộ nhận dạng…';
+    try {
+      const pages = source.meta.unread;
+      const texts = await TPIngest.ocrPdf(originals.get(source), pages, (done, total) => { node.textContent = 'Đang nhận dạng ' + done + '/' + total; });
+      if (state !== project || !state.sources.includes(source)) return;
+      for (const [page, text] of Object.entries(texts)) source.text = source.text.replace('[Trang ' + page + ']\n', () => '[Trang ' + page + ']\n' + text);
+      source.meta.unread = pages.filter((page) => !texts[page]);
+      if (Object.values(texts).some(Boolean)) {
+        source.status = 'ok';
+        source.warning = 'Một phần chữ do OCR đọc, hãy soát lại.';
+      } else showToast('OCR không đọc được chữ nào.');
+    } catch (_) {
+      showToast('Không chạy được OCR. Kiểm tra mạng rồi thử lại.');
+    } finally {
+      recognizing.delete(source);
+      if (state === project) recomputeNow();
+    }
   }
 
   function renderFiles() {
@@ -199,8 +274,13 @@
         }, ['', ...older.map(s => s.id)]);
       }
       if (source.warning) appendText(info,'p',source.warning,'error-text');
+      if (originals.has(source) && source.meta?.unread?.length) {
+        const busy = recognizing.has(source);
+        const node = button(info, busy ? 'Đang nhận dạng…' : 'Nhận dạng chữ (OCR) · ' + source.meta.unread.length + ' trang', () => void recognize(source, node));
+        node.disabled = busy;
+      }
       row.append(info);
-      const statusText = source.status === 'ok' ? '✓ Đã đọc' : source.status === 'needs-ocr' ? '⚠ PDF scan, dán nội dung tay' : source.status === 'loading' ? 'Đang đọc' : source.status === 'error' ? source.warning || 'Không đọc được' : source.warning || '';
+      const statusText = source.status === 'ok' ? '✓ Đã đọc' : source.status === 'needs-ocr' ? '⚠ PDF scan, chạy OCR hoặc dán tay' : source.status === 'loading' ? 'Đang đọc' : source.status === 'error' ? source.warning || 'Không đọc được' : source.warning || '';
       const status = appendText(row, 'span', statusText, 'file-status');
       status.dataset.status = source.status || '';
       const actions = document.createElement('div');
@@ -219,8 +299,15 @@
       remove.textContent = '✕';
       remove.setAttribute('aria-label', `Xóa ${source.name || 'tài liệu'}`);
       remove.addEventListener('click', () => {
+        const project = state;
+        const index = state.sources.indexOf(source);
         state.sources = state.sources.filter((itemSource) => itemSource.id !== source.id);
         recomputeNow();
+        showToast('Đã xoá ' + (source.name || 'tài liệu') + '.', 'Hoàn tác', () => {
+          if (state !== project) return;
+          state.sources.splice(index, 0, source);
+          recomputeNow();
+        });
       });
       actions.append(remove);
       row.append(actions);
@@ -411,9 +498,10 @@
   function renderQuestions() {
     const list = byId('questionList');
     list.replaceChildren();
-    button(list,'+ Câu hỏi',() => {
-      const text = prompt('Câu hỏi BA');
-      if (!text) return;
+    button(list,'+ Câu hỏi',async () => {
+      const project = state;
+      const text = await ask('Câu hỏi BA', {input:true});
+      if (!text || state !== project) return;
       state.questions.push(text);
       recomputeNow();
     });
@@ -440,10 +528,12 @@
       field(card,'Hạn',q.due,v => update('due',v),'date');
       field(card,'Trả lời',q.answer,v => update('answer',v),'area');
       field(card,'Trạng thái',q.status,v => { update('status',v); renderTaskSummary(); },['Mở','Đang xử lý','Đã trả lời']);
-      button(card,'Áp dụng phản hồi vào quy tắc',() => {
+      button(card,'Áp dụng phản hồi vào quy tắc',async () => {
         const rule = state.rules.find(r => r.id === q.ruleId && !r.stale);
         if (!rule || !q.answer?.trim()) return showToast('Chọn quy tắc và nhập câu trả lời.');
-        if (!confirm('Cập nhật kết quả của “'+rule.condition+'” và case đang chờ BA?')) return;
+        const project = state;
+        if (!await ask('Cập nhật kết quả của “'+rule.condition+'” và case đang chờ BA?')) return;
+        if (state !== project || !state.rules.includes(rule) || !state.ba.includes(q)) return showToast('Dữ liệu đã đổi, hãy thử lại.');
         rule.by = 'manual';
         rule.outcome = q.answer;
         rule.review = false;
@@ -612,19 +702,82 @@
     if (likely.error) return appendText(panel,'p',likely.error,'error-text');
     if (!likely.rows.length) return;
     appendText(panel,'p','Bắt đầu từ ngày làm việc tiếp theo · Bàn giao phụ thuộc vào ngày sau · Kết thúc cuối cùng '+likely.drivers.join(', '));
-    const rows = likely.rows.slice().sort((a,b) => a.owner.localeCompare(b.owner) || a.startDate.localeCompare(b.startDate));
+    renderTimeline(panel, likely.rows.slice().sort((a,b) => a.owner.localeCompare(b.owner) || a.startDate.localeCompare(b.startDate)), likely.finishDate);
+  }
+
+  // Timeline: tên bên trái đứng yên, trục ngày bên phải cuộn ngang; đường nối là phụ thuộc.
+  function renderTimeline(panel, rows, finishDate) {
+    const DAY = 86400000, ROW = 34;
     const first = Math.min(...rows.map(r => Date.parse(r.startDate)));
-    const span = 1+(Date.parse(likely.finishDate)-first)/86400000;
-    for (const row of rows) {
-      appendText(panel,'div',row.owner+' · '+row.id+' '+row.title+' · '+row.startDate+' → '+row.finishDate);
-      const track = appendText(panel,'div','','track');
-      for (const day of row.days) {
-        const slot = appendText(track,'span','');
-        slot.title = day;
-        slot.style.left = (Date.parse(day)-first)/86400000/span*100+'%';
-        slot.style.width = 100/span+'%';
-      }
+    const span = 1 + Math.round((Date.parse(finishDate) - first) / DAY);
+    const offset = (date) => Math.round((Date.parse(date) - first) / DAY);
+    const percent = (days) => days / span * 100 + '%';
+    const critical = new Set(TPEstimate.criticalPath(state.tasks).items.filter(item => item.critical).map(item => String(item.id)));
+
+    const legend = appendText(panel,'p','','muted');
+    appendText(legend,'i','','gantt-key').setAttribute('aria-hidden','true');
+    legend.append('Đường găng · Đường nối: phụ thuộc · Vạch dọc: hôm nay');
+    const chart = appendText(panel,'div','','gantt');
+    const names = appendText(chart,'ul','','gantt-names');
+    const scroll = appendText(chart,'div','','gantt-scroll');
+    scroll.tabIndex = 0;
+    scroll.setAttribute('aria-label','Trục thời gian, cuộn ngang');
+    const body = appendText(scroll,'div','','gantt-body');
+    body.style.minWidth = span * 20 + 'px';
+    const axis = appendText(body,'div','','gantt-axis');
+    for (let i = 0; i < span; i += 1) {
+      const date = new Date(first + i * DAY);
+      if (i && date.getUTCDay() !== 1) continue;
+      appendText(axis,'span',date.getUTCDate() + '/' + (date.getUTCMonth() + 1)).style.left = percent(i);
     }
+    const lanes = appendText(body,'div','','gantt-lanes');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('height', rows.length * ROW);
+    lanes.append(svg);
+    const position = new Map(rows.map((row, index) => [String(row.id), index]));
+
+    rows.forEach((row, index) => {
+      const id = String(row.id);
+      const name = appendText(names,'li','');
+      appendText(name,'span',id + ' · ' + row.title);
+      appendText(name,'small',row.owner);
+      appendText(name,'span',row.startDate + ' đến ' + row.finishDate + (critical.has(id) ? ', thuộc đường găng' : ''),'visually-hidden');
+      name.title = id + ' · ' + row.title + ' · ' + row.owner + ' · ' + row.startDate + ' → ' + row.finishDate;
+
+      const lane = appendText(lanes,'div','','gantt-lane' + (critical.has(id) ? ' is-critical' : ''));
+      lane.title = name.title;
+      const range = appendText(lane,'span','','gantt-range');
+      range.style.left = percent(offset(row.startDate));
+      range.style.width = percent(offset(row.finishDate) - offset(row.startDate) + 1);
+      for (const day of row.days) {
+        const slot = appendText(lane,'span','','gantt-day');
+        slot.style.left = percent(offset(day));
+        slot.style.width = percent(1);
+      }
+
+      const task = state.tasks.find(item => String(item.id) === id);
+      for (const dependency of task?.dependsOn || []) {
+        const from = position.get(String(dependency));
+        if (from === undefined) continue;
+        const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+        line.setAttribute('x1', percent(offset(rows[from].finishDate) + 1));
+        line.setAttribute('y1', from * ROW + ROW / 2);
+        line.setAttribute('x2', percent(offset(row.startDate)));
+        line.setAttribute('y2', index * ROW + ROW / 2);
+        line.dataset.from = String(dependency);
+        line.dataset.to = id;
+        svg.append(line);
+      }
+      // Rê chuột vào một task thì làm nổi các đường phụ thuộc của nó.
+      for (const node of [name, lane]) {
+        node.onmouseenter = () => svg.querySelectorAll('line').forEach(line => line.classList.toggle('is-active', line.dataset.from === id || line.dataset.to === id));
+        node.onmouseleave = () => svg.querySelectorAll('line').forEach(line => line.classList.remove('is-active'));
+      }
+    });
+
+    const today = offset(todayISO());
+    if (today >= 0 && today < span) appendText(lanes,'span','','gantt-today').style.left = percent(today);
   }
 
   function renderTaskSummary(schedule = TPEstimate.criticalPath(state.tasks)) {
@@ -765,12 +918,23 @@
       remove.setAttribute('aria-label', `Xóa task ${task.title || task.id}`);
       remove.addEventListener('click', () => {
         const affected = state.tasks.filter((item) => item.id !== task.id && Array.isArray(item.dependsOn) && item.dependsOn.includes(task.id));
+        const linked = affected.map((item) => item.id);
+        const index = state.tasks.indexOf(task);
+        const project = state;
         affected.forEach((item) => { item.dependsOn = item.dependsOn.filter((id) => id !== task.id); });
         state.tasks = state.tasks.filter((item) => item.id !== task.id);
         renderTasks();
         renderStepper();
         save();
-        if (affected.length) showToast(`Đã gỡ phụ thuộc tới ${task.id} khỏi ${affected.length} task.`);
+        const note = linked.length ? ` Đã gỡ phụ thuộc khỏi ${linked.length} task.` : '';
+        showToast(`Đã xoá ${task.id}.${note}`, 'Hoàn tác', () => {
+          if (state !== project || state.tasks.some((item) => item.id === task.id)) return showToast('Không hoàn tác được vì danh sách task đã đổi.');
+          state.tasks.splice(index, 0, task);
+          for (const item of state.tasks) if (linked.includes(item.id)) item.dependsOn = [...new Set([...(item.dependsOn || []), task.id])];
+          renderTasks();
+          renderStepper();
+          save();
+        });
       });
       titleCell.append(remove);
       row.append(titleCell);
@@ -984,9 +1148,10 @@
       appendText(byId('unassigned'), 'p', (item.excluded ? 'Ngoài phạm vi' : 'Chưa gán') + ' · ' + item.ref + ' — ' + item.text);
     }
     for (const item of state.unassigned.filter(item => !item.excluded)) {
-      button(byId('unassigned'),'Tạo yêu cầu từ '+item.ref,() => {
-        const title = prompt('Tên yêu cầu');
-        if (!title) return;
+      button(byId('unassigned'),'Tạo yêu cầu từ '+item.ref,async () => {
+        const project = state;
+        const title = await ask('Tên yêu cầu', {input:true});
+        if (!title || state !== project) return;
         state.adjustments['R'+state.nextReq++] = {custom:true,title,text:item.text,sourceId:item.sourceId,ref:item.ref};
         recomputeNow();
       });
@@ -1002,11 +1167,11 @@
     button(detail,req.excluded ? 'Đưa vào phạm vi' : 'Loại khỏi phạm vi',() => update({excluded:!req.excluded}));
     button(detail,'Đã rà soát',() => { req.review = false; save(); render(); });
     field(detail,'Gộp vào ID',patch.merge,v => update({merge:v}),['',...state.reqs.filter(r => r !== req && !r.excluded && !r.custom).map(r => r.id)]);
-    button(detail,'Tách từ dòng đã chọn',() => {
-      const part = window.getSelection().toString().trim() || prompt('Đoạn cần tách nguyên văn');
+    button(detail,'Tách từ dòng đã chọn',async () => {
+      const part = window.getSelection().toString().trim() || await ask('Đoạn cần tách nguyên văn', {input:true});
       if (!part || !req.text.includes(part) || part === req.text) return;
-      const title = prompt('Tên yêu cầu mới');
-      if (!title) return;
+      const title = await ask('Tên yêu cầu mới', {input:true});
+      if (!title || !state.reqs.includes(req)) return;
       const id = 'R'+state.nextReq++;
       state.adjustments[id] = {custom:true,title,text:part,sourceId:req.sourceId,ref:req.ref};
       update({text:req.text.replace(part,'').trim()});
@@ -1063,9 +1228,9 @@
     const projects = byId('projects');
     projects.replaceChildren(new Option(state.project || 'Chưa đặt tên',state.projectId));
     try {
-      for (const key of Object.keys(localStorage)) {
+      for (const key of TPStore.keys()) {
         if (!key.startsWith(STORAGE_KEY) || key === stateStorageKey || key === STORAGE_KEY + 'active') continue;
-        const project = JSON.parse(localStorage.getItem(key));
+        const project = JSON.parse(TPStore.getItem(key));
         if (project?.projectId) projects.add(new Option(project.project || 'Chưa đặt tên',project.projectId));
       }
     } catch (_) { showToast('Không đọc được danh sách dự án.'); }
@@ -1125,8 +1290,9 @@
       selectDesign(state.figmaSources.length-1);
       save();
     };
-    byId('removeDesign').onclick = () => {
-      if (!confirm('Bỏ nguồn Figma này khỏi dự án?')) return;
+    byId('removeDesign').onclick = async () => {
+      const project = state;
+      if (!await ask('Bỏ nguồn Figma này khỏi dự án?') || state !== project) return;
       state.figmaSources.splice(designIndex,1);
       selectDesign(0);
       recomputeNow();
@@ -1296,6 +1462,7 @@
         warning: ''
       };
       state.sources.push(source);
+      originals.set(source, file);
       render();
       if (file.size > 30 * 1024 * 1024) {
         source.status = 'error';
@@ -1413,29 +1580,13 @@
     return TPReq.norm(state.project || 'du an').replace(/\s+/g, '-') || 'du-an';
   }
 
-  function loadZip() {
-    if (window.JSZip) return Promise.resolve(window.JSZip);
-    if (zipPromise) return zipPromise;
-    zipPromise = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
-      script.async = true;
-      script.onload = () => window.JSZip ? resolve(window.JSZip) : reject(new Error('Không tải được JSZip'));
-      script.onerror = () => reject(new Error('Không tải được JSZip'));
-      document.head.append(script);
-    }).catch((error) => {
-      zipPromise = null;
-      throw error;
-    });
-    return zipPromise;
-  }
-
   async function exportZip(button) {
     const slug = projectSlug();
     const originalProject = state;
     button.disabled = true;
     try {
-      const JSZip = await loadZip();
+      const JSZip = await TPIngest.loadZip();
+      if (!JSZip) throw new Error('Không tải được JSZip');
       if (originalProject !== state) return;
       const zip = new JSZip();
       const folder = zip.folder(slug);
@@ -1459,7 +1610,9 @@
     if (!fileKey) return setFigmaSummary('Nhập link Figma hợp lệ.',true);
     const fromUrl = new URL(url).searchParams.get('node-id');
     const nodeId = (target.node || fromUrl || (!menu.hidden && menu.value) || '').replace('-',':');
-    if (!confirm('Đọc '+(nodeId || 'danh sách trang')+' qua Codex và tài khoản Figma trên Mac?')) return;
+    const project = state;
+    if (!await ask('Đọc '+(nodeId || 'danh sách trang')+' qua Codex và tài khoản Figma trên Mac?')) return;
+    if (state !== project || state.figmaSources[designIndex] !== target) return;
     const rawBefore = state.figmaRaw;
     button.disabled = true;
     setFigmaSummary('Đang đọc Figma qua Codex…',false);
@@ -1617,7 +1770,8 @@
     const send = button(box,'Chạy '+agent.provider,async () => {
       const before = state;
       const revision = state.revision;
-      if (!parts.length || !confirm('Gửi '+parts.length+' phần từ '+agent.sources.join(', ')+' đến '+agent.provider+' bằng tài khoản CLI trên Mac? Có thể tiêu hao hạn mức.')) return;
+      if (!parts.length || !await ask('Gửi '+parts.length+' phần từ '+agent.sources.join(', ')+' đến '+agent.provider+' bằng tài khoản CLI trên Mac? Có thể tiêu hao hạn mức.')) return;
+      if (before !== state || revision !== state.revision || !box.contains(send)) return;
       controller = new AbortController();
       send.disabled = true;
       stop.hidden = false;
@@ -1665,7 +1819,8 @@
             (agent.mode === 'local' ? !loopback || !['http:','https:'].includes(url.protocol) : url.protocol !== 'https:')) {
           throw Error('API cần HTTPS. Local chỉ hỗ trợ loopback. Không dùng thông tin xác thực trong URL.');
         }
-        if (!confirm('Gửi phần đã xem đến '+url.href+'? Nguồn được phép: '+agent.sources.join(', '))) return;
+        if (!await ask('Gửi phần đã xem đến '+url.href+'? Nguồn được phép: '+agent.sources.join(', '))) return;
+        if (before !== state || !box.contains(send)) return;
         controller = new AbortController();
         send.disabled = true;
         const response = await fetch(url, {method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
@@ -1739,10 +1894,10 @@
 
   function bindEvents() {
     document.addEventListener('click',event => {
-      if (recomputeTimer && event.target.closest('#exportMd,#exportZip,#exportJson,#backup,#excel,#flow,[data-export]')) recomputeNow();
+      if (recomputeTimer && event.target.closest('#exportMd,#exportZip,#exportJson,#backup,#excel,#flow,#jira,#exportJira,[data-export]')) recomputeNow();
     },true);
     byId('projects').onchange = e => {
-      try { switchProject(TPState.normalize(JSON.parse(localStorage.getItem(STORAGE_KEY + e.target.value)))); }
+      try { switchProject(TPState.normalize(JSON.parse(TPStore.getItem(STORAGE_KEY + e.target.value)))); }
       catch (_) { showToast('Không đọc được dự án.'); }
       renderOverview();
     };
@@ -1750,6 +1905,8 @@
     byId('sort').onclick = () => { sorted = !sorted; renderRequirements(); };
     byId('backup').onclick = exportJson;
     byId('flow').onclick = () => download(projectSlug()+'.mmd',TPExport.flow(state),'text/plain;charset=utf-8');
+    byId('jira').onclick = () => download(projectSlug()+'-jira.csv',TPExport.jira(state),'text/csv;charset=utf-8');
+    byId('exportJira').onclick = () => byId('jira').click();
     byId('excel').onclick = async () => {
       try {
         const originalProject = state;
@@ -1788,6 +1945,13 @@
 
     byId('loadSample').addEventListener('click', (event) => void loadSample(event.currentTarget));
 
+    byId('deleteProject').addEventListener('click', () => void deleteProject());
+    // Menu Xuất tự đóng khi bấm ra ngoài hoặc chọn xong một mục.
+    document.addEventListener('click', (event) => {
+      const menu = byId('exportMenu');
+      if (menu.open && (!menu.contains(event.target) || event.target.closest('button'))) menu.open = false;
+    });
+
     byId('newProject').addEventListener('click', () => {
       switchProject(TPState.defaultState());
     });
@@ -1805,7 +1969,7 @@
         next.projectId = crypto.randomUUID();
         switchProject(next);
       } catch (_) {
-        alert('File không phải dữ liệu Task Planner V6/V7/V8/V9');
+        showToast('File không phải dữ liệu Task Planner V6/V7/V8/V9');
       } finally {
         event.target.value = '';
       }
@@ -1831,6 +1995,8 @@
     }));
   }
 
+  TPStore.onError = () => showToast('Không lưu được, hãy xuất JSON để giữ dữ liệu.');
+  navigator.storage?.persist?.().catch(() => {});
   selectDesign(0);
   render();
   save();
@@ -1848,5 +2014,12 @@
     go(1);
   }
   if (migrationNotice) showToast(migrationNotice);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    // Trang đã có service worker mà bị thay nghĩa là vừa có bản mới; lần cài đầu thì không báo.
+    const updating = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (updating) showToast('Đã có bản mới của Task Planner.', 'Tải lại', () => location.reload());
+    }, { once: true });
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
 })();

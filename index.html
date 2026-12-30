@@ -2,13 +2,17 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
+  <!-- Chỉ chạy script của app và đúng ba CDN thư viện; chặn eval và script viết thẳng trong trang. -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <title>Task Planner V9</title>
-  <link rel="stylesheet" href="src/styles/ui.css?v=6">
-  <script src="src/theme.js?v=6"></script>
+  <link rel="stylesheet" href="src/styles/ui.css?v=8">
+  <link rel="stylesheet" href="src/styles/fx.css?v=8">
+  <script src="src/theme.js?v=8"></script>
 </head>
 <body>
   <header class="app-header">
@@ -19,49 +23,21 @@
       <input id="project" type="text" autocomplete="off" placeholder="Tên dự án">
     </label>
     <button id="newProject" class="button button-secondary" type="button">Dự án mới</button>
-    <select id="theme" aria-label="Chọn giao diện">
-      <option value="">Theo hệ thống</option>
-      <optgroup label="Cơ bản">
-        <option value="light">Sáng</option>
-        <option value="dark">Tối</option>
-        <option value="paper">Kem giấy (dịu mắt)</option>
-        <option value="oled">Đen OLED</option>
-        <option value="contrast">Tương phản cao</option>
-      </optgroup>
-      <optgroup label="Hồng">
-        <option value="cloud">Mây bong bóng</option>
-        <option value="sakura">Hồng anh đào</option>
-        <option value="peach">Hồng đào sữa</option>
-        <option value="rose-night">Hồng đêm</option>
-        <option value="valentine">Valentine</option>
-        <option value="rose-pine-dawn">Rosé Pine Dawn</option>
-        <option value="catppuccin-latte">Catppuccin Latte</option>
-        <option value="catppuccin-mocha">Catppuccin Mocha (tối)</option>
-        <option value="dracula">Dracula (tối)</option>
-        <option value="synthwave">Synthwave (tối)</option>
-      </optgroup>
-      <optgroup label="Màu khác">
-        <option value="lavender">Tím oải hương</option>
-        <option value="mint">Xanh bạc hà</option>
-        <option value="ocean">Đại dương</option>
-        <option value="forest">Rừng đêm</option>
-        <option value="cupcake">Cupcake</option>
-        <option value="nord">Nord</option>
-        <option value="caramellatte">Caramel Latte</option>
-        <option value="lemonade">Lemonade</option>
-        <option value="coffee">Coffee (tối)</option>
-      </optgroup>
-    </select>
+    <button id="openPalette" class="button button-secondary palette-trigger" type="button" aria-label="Tìm lệnh" aria-keyshortcuts="Meta+K Control+K" title="Tìm lệnh (⌘K / Ctrl+K)">⌘K</button>
+    <button id="openThemes" class="button button-secondary theme-trigger" type="button" aria-haspopup="dialog"><span class="theme-dot" aria-hidden="true"></span><span class="theme-label">Giao diện</span></button>
     <details id="exportMenu" class="export-menu">
       <summary class="button button-primary">Xuất</summary>
       <div class="export-menu-items">
         <button id="exportMd" type="button">Markdown (.md)</button>
         <button id="exportJson" type="button">Dữ liệu dự án (.json)</button>
         <button id="exportZip" type="button">Handoff cho agent (.zip)</button>
+        <button id="exportJira" type="button">CSV cho Jira (.csv)</button>
         <hr>
         <button id="importJson" type="button">Nhập dữ liệu (.json)</button>
         <label class="visually-hidden" for="importFile">Chọn file dữ liệu JSON</label>
         <input id="importFile" class="visually-hidden" type="file" accept=".json,application/json">
+        <hr>
+        <button id="deleteProject" class="danger" type="button">Xoá dự án này</button>
       </div>
     </details>
   </header>
@@ -72,9 +48,15 @@
 <button type="button" class="step-button" data-step="4"><span class="step-number">4</span>BA & QC<span class="step-check" hidden>✓</span></button>
 <button type="button" class="step-button" data-step="5"><span class="step-number">5</span>Task & Timeline<span class="step-check" hidden>✓</span></button>
 <button type="button" class="step-button" data-step="6"><span class="step-number">6</span>Xuất kết quả<span class="step-check" hidden>✓</span></button>
-</nav><main class="app-main"><div class="cloud-banner">
-        <div class="cloud-copy"><strong id="bannerTitle"></strong><button id="blowBubbles" class="button" type="button">Phun bong bóng</button></div>
-        <svg viewBox="0 0 240 150" width="200" height="125" aria-hidden="true">
+</nav><main class="app-main"><div class="hero">
+        <div class="hero-copy">
+          <span class="hero-eyebrow">Dự án đang mở</span>
+          <strong id="bannerTitle"></strong>
+          <p>Biến tài liệu và Figma thành kế hoạch công việc.</p>
+          <button id="effectBurst" class="button" type="button" hidden></button>
+        </div>
+        <div id="heroRing" class="hero-ring"><b id="heroCount">0/5</b><span>bước có dữ liệu</span></div>
+        <svg class="hero-cloud" viewBox="0 0 240 150" width="200" height="125" aria-hidden="true">
           <defs><linearGradient id="cloudFill" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="134"><stop offset="0" stop-color="#fff7fa"/><stop offset="1" stop-color="#f3b6d8"/></linearGradient></defs>
           <g fill="url(#cloudFill)"><circle cx="62" cy="88" r="38"/><circle cx="110" cy="62" r="48"/><circle cx="166" cy="74" r="40"/><circle cx="194" cy="100" r="30"/><rect x="34" y="88" width="180" height="46" rx="23"/></g>
           <g fill="#4b2f55"><ellipse cx="102" cy="88" rx="6" ry="8"/><ellipse cx="146" cy="88" rx="6" ry="8"/></g>
@@ -84,13 +66,13 @@
         </svg>
       </div>
       <div id="overview"></div>
+      <details class="disclosure">
+        <summary>AI Agent &amp; kết nối Mac · tùy chọn</summary>
       <div class="tools">
         <a id="pairMac" class="button button-secondary" rel="noreferrer">Kết nối Mac</a>
         <span id="macStatus" role="status">Mở Task Planner Bridge trên Mac để dùng CLI và Figma.</span>
         <button id="unpairMac" class="button" hidden>Ngắt kết nối</button>
       </div>
-      <details class="disclosure">
-        <summary>AI Agent · tùy chọn</summary>
         <div id="agents"></div>
         <div id="connection"></div><div id="aiErrors" class="error-list" role="alert" hidden></div>
         <div id="chunks"></div>
@@ -228,11 +210,44 @@
       </footer>
     </section>
 <section class="step-panel" data-panel="6" aria-labelledby="step6Title" hidden><h1 tabindex="-1" id="step6Title">Xuất kết quả</h1>
-<div class="tools"><button data-export="md" class="button">Markdown</button><button data-export="zip" class="button">Handoff ZIP</button><button id="excel" class="button button-primary">Excel · BA, QC và lịch</button><button id="flow" class="button">Mermaid</button><button id="backup" class="button">Backup JSON</button></div>
+<div class="tools"><button data-export="md" class="button">Markdown</button><button data-export="zip" class="button">Handoff ZIP</button><button id="excel" class="button button-primary">Excel · BA, QC và lịch</button><button id="jira" class="button">CSV cho Jira</button><button id="flow" class="button">Mermaid</button><button id="backup" class="button">Backup JSON</button></div>
 </section>
 </main></div>
 
   <div id="bubbles" aria-hidden="true"></div>
+  <dialog id="themeDialog" class="studio" aria-labelledby="studioTitle">
+    <div class="studio-body">
+      <div class="studio-head"><h2 id="studioTitle">Giao diện</h2><button id="closeThemes" class="button" type="button" aria-label="Đóng">✕</button></div>
+      <div class="studio-tools">
+        <div id="themeTone" class="segmented" role="group" aria-label="Lọc theo tông">
+          <button type="button" data-tone="" aria-pressed="true">Tất cả</button>
+          <button type="button" data-tone="light" aria-pressed="false">Sáng</button>
+          <button type="button" data-tone="dark" aria-pressed="false">Tối</button>
+        </div>
+        <button id="randomTheme" class="button" type="button">Ngẫu nhiên</button>
+      </div>
+      <div id="themeGrid"></div>
+      <div class="studio-settings">
+        <label for="textSize">Cỡ chữ</label>
+        <select id="textSize"><option value="s">Nhỏ</option><option value="">Vừa</option><option value="l">Lớn</option></select>
+        <label for="motion">Hiệu ứng chuyển động</label>
+        <input id="motion" type="checkbox" role="switch">
+      </div>
+    </div>
+  </dialog>
+  <dialog id="askDialog" class="ask" aria-labelledby="askMessage">
+    <form method="dialog">
+      <label id="askMessage" for="askInput"></label>
+      <input id="askInput" type="text" autocomplete="off">
+      <!-- Nút đồng ý đứng trước để phím Enter chọn nó; CSS đảo lại thứ tự hiển thị. -->
+      <div class="ask-actions"><button id="askOk" class="button button-primary" value="ok">Đồng ý</button><button class="button" value="cancel">Huỷ</button></div>
+    </form>
+  </dialog>
+  <dialog id="palette" class="ask palette" aria-label="Tìm lệnh">
+    <input id="paletteInput" type="text" role="combobox" aria-expanded="true" aria-controls="paletteList" aria-label="Gõ để tìm lệnh" placeholder="Gõ để tìm lệnh, dự án, giao diện…" autocomplete="off">
+    <ul id="paletteList" role="listbox" aria-label="Lệnh"></ul>
+    <p id="paletteEmpty" class="muted" hidden>Không có lệnh phù hợp.</p>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script src="src/modules/sources/ingest.js"></script>
   <script src="src/modules/requirements/reqparse.js"></script>
@@ -240,10 +255,12 @@
   <script src="src/modules/comparison/compare.js"></script>
   <script src="src/modules/planning/estimate.js"></script>
   <script src="src/modules/export/export.js"></script>
+  <script src="src/core/store.js"></script>
   <script src="src/core/state.js"></script>
   <script src="src/modules/agents/agents.js"></script>
   <script src="src/modules/quality/quality.js"></script>
   <script src="src/modules/agents/mac.js"></script>
-  <script src="src/app.js?v=6"></script>
+  <script src="src/app.js?v=8"></script>
+  <script src="src/palette.js?v=8"></script>
 </body>
 </html>

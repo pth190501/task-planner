@@ -2,16 +2,30 @@
   'use strict';
 
   const scripts = new Map();
-  const pdfUrl = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-  const pdfWorkerUrl = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  const mammothUrl = 'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js';
-  const xlsxUrl = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
-  const jszipUrl = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+  const CDN = 'https://cdnjs.cloudflare.com/ajax/libs/';
+  const pdfUrl = CDN + 'pdf.js/3.11.174/pdf.min.js';
+  const pdfWorkerUrl = CDN + 'pdf.js/3.11.174/pdf.worker.min.js';
+  const mammothUrl = CDN + 'mammoth/1.11.0/mammoth.browser.min.js';
+  const jszipUrl = CDN + 'jszip/3.10.1/jszip.min.js';
+  // SheetJS bản vá CVE-2023-30533 không lên npm/cdnjs, chỉ phát hành ở CDN của tác giả.
+  const xlsxUrl = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+  const ocrUrl = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  // Mã toàn vẹn (SRI): file trên CDN bị đổi thì trình duyệt không chạy. Đổi phiên bản thì phải đổi mã.
+  const INTEGRITY = {
+    [pdfUrl]: 'sha512-q+4liFwdPC/bNdhUpZx6aXDx/h77yEQtn4I1slHydcbZK34nLaR3cAeYSJshoxIOq3mjEf7xJE8YWIUHMn+oCQ==',
+    [pdfWorkerUrl]: 'sha512-BbrZ76UNZq5BhH7LL7pn9A4TKQpQeNCHOo65/akfelcIBbcVvYWOFQKPXIrykE3qZxYjmDX573oa4Ywsc7rpTw==',
+    [mammothUrl]: 'sha512-Bpw1G70k1RT4pADRSajgVrcxVbAl0Ymw1UVr1EmeXxidZLp5MzAqkBx3zPK02UuvCnz4Ly7trvpJ1Zu/t2X1kQ==',
+    [ocrUrl]: 'sha512-mpQLT7yiRJ06RkhNTYhVnvvr3c71il3h+wEI16ICc+fnFHxrBRoJrMmDJ8iBY04+U/FgTj7xah5Vbltq5pg+aQ==',
+    [jszipUrl]: 'sha512-XMVd28F1oH/O71fzwBnV7HucLxVwtxf26XV8P4wPk26EDxuGZ91N8bsOttmnomcCD3CS5ZMRL50H0GgOHvegtg==',
+    [xlsxUrl]: 'sha512-AXreDm/maQt99+BKeuV5VUY8x0xBAZPX6OYenHRlRwG/C35PKcZ7GQXITTR8Zf3cLHeTfwVDLEMBBPf7laKtAA=='
+  };
 
   function loadScript(url) {
     if (scripts.has(url)) return scripts.get(url);
     const promise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
+      script.integrity = INTEGRITY[url];
+      script.crossOrigin = 'anonymous';
       script.src = url;
       script.async = true;
       script.onload = resolve;
@@ -23,6 +37,16 @@
     });
     scripts.set(url, promise);
     return promise;
+  }
+
+  // Worker không nhận thuộc tính integrity, nên tải bằng fetch có kiểm tra rồi chạy từ blob.
+  let workerPromise;
+  function pdfWorker() {
+    workerPromise ||= fetch(pdfWorkerUrl, { integrity: INTEGRITY[pdfWorkerUrl], credentials: 'omit' })
+      .then((response) => { if (!response.ok) throw new Error('Không tải được thư viện đọc file'); return response.text(); })
+      .then((code) => URL.createObjectURL(new Blob([code], { type: 'text/javascript' })))
+      .catch((error) => { workerPromise = null; throw error; });
+    return workerPromise;
   }
 
   function extensionOf(name) {
@@ -79,8 +103,9 @@
     await loadScript(pdfUrl);
     const pdfjs = root.pdfjsLib;
     if (!pdfjs) throw new Error('Không tìm thấy pdf.js');
-    pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-    const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+    pdfjs.GlobalWorkerOptions.workerSrc = await pdfWorker();
+    // isEvalSupported: false chặn CVE-2024-4367 (PDF độc chạy mã qua font).
+    const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false });
     const pdf = await task.promise;
     const pageCount = pdf.numPages;
     const pages = [];
@@ -113,6 +138,35 @@
       status: needsOcr ? 'needs-ocr' : 'ok',
       warning: unread.length ? 'Trang chưa đọc được chữ: '+unread.join(', ')+'. Cần kiểm tra ảnh hoặc OCR.' : ''
     };
+  }
+
+  // Nhận dạng chữ trên các trang PDF scan. Ảnh trang được xử lý ngay trong trình duyệt;
+  // chỉ thư viện và mô hình tiếng Việt, Anh được tải về.
+  async function ocrPdf(file, pageNumbers, onProgress) {
+    await loadScript(pdfUrl);
+    await loadScript(ocrUrl);
+    const pdfjs = root.pdfjsLib;
+    pdfjs.GlobalWorkerOptions.workerSrc = await pdfWorker();
+    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
+    const texts = {};
+    let worker;
+    try {
+      worker = await root.Tesseract.createWorker('vie+eng');
+      for (const [index, pageNumber] of pageNumbers.entries()) {
+        if (onProgress) onProgress(index + 1, pageNumbers.length);
+        const page = await pdf.getPage(pageNumber);
+        const viewport = page.getViewport({ scale: 2 });
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        texts[pageNumber] = (await worker.recognize(canvas)).data.text.trim();
+      }
+    } finally {
+      if (worker) await worker.terminate();
+      await pdf.destroy();
+    }
+    return texts;
   }
 
   async function readDocx(file) {
@@ -186,5 +240,5 @@
     }
   }
 
-  root.TPIngest = { readFile, loadWorkbook: () => loadScript(xlsxUrl) };
+  root.TPIngest = { readFile, ocrPdf, loadWorkbook: () => loadScript(xlsxUrl), loadZip: () => loadScript(jszipUrl).then(() => root.JSZip) };
 })(typeof self !== 'undefined' ? self : this);

@@ -9,7 +9,9 @@
 3. Thêm từng file Figma. Để so chữ cần dữ liệu TEXT hoặc labels. Liên kết thêm màn ở từng dòng.
 4. Xác nhận câu hỏi BA, duyệt các case và ghi từng lần chạy theo nền tảng.
 5. Rà task, phụ thuộc và tiến độ. Lịch bắt đầu sau hôm nay, mỗi phụ thuộc bàn giao sang ngày tiếp theo. Dùng định dạng YYYY-MM-DD cho ngày nghỉ.
-6. Xuất Markdown, Mermaid, Excel, ZIP hoặc JSON.
+6. Xuất Markdown, Mermaid, Excel, ZIP, CSV cho Jira hoặc JSON.
+
+Bấm ⌘K (Ctrl+K) để tìm lệnh, mở dự án hoặc đổi giao diện. Xoá dự án nằm trong menu Xuất; xoá dự án, task và tài liệu đều hoàn tác được ngay sau đó.
 
 ## Ghép nối với Mac
 
@@ -27,9 +29,9 @@ Chế độ manual vẫn hỗ trợ nhập JSON. Hai chế độ api và local d
 
 ## Định dạng và giới hạn
 
-Hỗ trợ PDF, DOCX, XLSX, XLS, CSV, PPTX, Markdown, TXT, JSON và HTML. File DOC/PPT cũ cần lưu lại thành DOCX/PPTX. PDF scan chưa có OCR; tool sẽ báo cần OCR và người dùng có thể dán nội dung đọc được.
+Hỗ trợ PDF, DOCX, XLSX, XLS, CSV, PPTX, Markdown, TXT, JSON và HTML. File DOC/PPT cũ cần lưu lại thành DOCX/PPTX. PDF scan có nút Nhận dạng chữ (OCR) tiếng Việt và Anh, chạy trong trình duyệt ngay sau khi thêm file; hãy soát lại chữ. Sau khi tải lại trang cần thêm lại file mới chạy OCR được, hoặc dán nội dung đọc được.
 
-Thư viện đọc file được tải từ cdnjs khi cần. Sau khi trình duyệt tải thư viện, service worker có thể dùng bản cache khi offline.
+Thư viện đọc file được tải từ cdnjs, cdn.sheetjs.com và jsDelivr khi cần, có kiểm tra mã toàn vẹn (SRI). Riêng worker, lõi và mô hình của OCR do thư viện OCR tự tải từ jsDelivr. Sau khi trình duyệt tải thư viện, service worker có thể dùng bản cache khi offline.
 
 ## Dữ liệu Figma
 
@@ -66,7 +68,11 @@ Mỗi trạng thái Figma thêm 0,25 ngày. Buffer rủi ro: Low 10%, Medium 25%
 ## Cấu trúc chính
 
 - index.html — giao diện sáu khu vực.
-- src/styles/ui.css — giao diện sáng/tối và responsive.
+- src/styles/ui.css — bố cục và bảng màu của các theme.
+- src/styles/fx.css — lớp hiệu ứng, chuyển động và giao diện điện thoại.
+- src/theme.js — bảng chọn theme, cỡ chữ, bật tắt hiệu ứng.
+- src/palette.js — bảng lệnh ⌘K.
+- src/core/store.js — lưu dự án (localStorage, tràn sang IndexedDB).
 - src/app.js, src/modules/sources/ingest.js — điều phối ứng dụng và đọc file.
 - src/modules/requirements/reqparse.js, src/modules/figma/figma.js, src/modules/comparison/compare.js — tách yêu cầu, đọc Figma và đối chiếu.
 - src/modules/planning/estimate.js, src/modules/export/export.js — chia task, estimate và xuất dữ liệu.
@@ -76,7 +82,7 @@ Mỗi trạng thái Figma thêm 0,25 ngày. Buffer rủi ro: Low 10%, Medium 25%
 
 ## Quyền riêng tư
 
-Dự án được lưu trong localStorage. Nút tải Figma gọi Figma API. Chế độ AI thủ công không tự gửi dữ liệu. Chế độ Mac phân tích lần lượt mọi phần của nguồn được chọn sau khi xác nhận. Endpoint tùy chỉnh chỉ nhận phần đang xem. Nguồn đã chọn có thể chứa cả nội dung ngoài phạm vi task. Kiểm tra trước khi chia sẻ file xuất.
+Dự án được lưu trong localStorage; dự án vượt hạn mức của trình duyệt chuyển sang IndexedDB. Nút tải Figma gọi Figma API. Chế độ AI thủ công không tự gửi dữ liệu. Chế độ Mac phân tích lần lượt mọi phần của nguồn được chọn sau khi xác nhận. Endpoint tùy chỉnh chỉ nhận phần đang xem. Nguồn đã chọn có thể chứa cả nội dung ngoài phạm vi task. Kiểm tra trước khi chia sẻ file xuất.
 
 Giao diện hiển thị dung lượng ước tính của project đang lưu. Nếu trình duyệt hết dung lượng, hãy xuất JSON và giảm bớt tài liệu đã thêm.
 
