@@ -72,6 +72,7 @@ Mỗi trạng thái Figma thêm 0,25 ngày. Buffer rủi ro: Low 10%, Medium 25%
 - src/styles/fx.css — lớp hiệu ứng, chuyển động và giao diện điện thoại.
 - src/theme.js — bảng chọn theme, cỡ chữ, bật tắt hiệu ứng.
 - src/palette.js — bảng lệnh ⌘K.
+- src/scenes.js, src/styles/scenes.css — hình vẽ và chuyển động của các theme có hình.
 - src/core/store.js — lưu dự án (localStorage, tràn sang IndexedDB).
 - src/app.js, src/modules/sources/ingest.js — điều phối ứng dụng và đọc file.
 - src/modules/requirements/reqparse.js, src/modules/figma/figma.js, src/modules/comparison/compare.js — tách yêu cầu, đọc Figma và đối chiếu.

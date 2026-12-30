@@ -191,6 +191,13 @@
     // Bước 6 chỉ để xuất nên không tính vào tiến độ.
     byId('heroRing').style.setProperty('--p', done / 5);
     byId('heroCount').textContent = done + '/5';
+    TPScenes.update({ steps: done, ...taskMood() });
+  }
+
+  // Khung cảnh của theme phản ứng theo tiến độ task.
+  function taskMood() {
+    const count = (progress) => state.tasks.filter((task) => task.progress === progress).length;
+    return { project: state.projectId, total: state.tasks.length, done: count('Xong'), blocked: count('Bị chặn') };
   }
 
   function appendText(parent, tag, text, className) {
@@ -782,6 +789,7 @@
 
   function renderTaskSummary(schedule = TPEstimate.criticalPath(state.tasks)) {
     const summary = estimateSummary();
+    TPScenes.update({ ...taskMood(), late: summary.verdict.startsWith('Không kịp') });
     const people = TPEstimate.members(state.team).length;
     const buffer = `${summary.buffer >= 0 ? '+' : ''}${summary.buffer.toLocaleString('vi-VN')}`;
     const deadline = state.deadline ? `${state.deadline.slice(8, 10)}/${state.deadline.slice(5, 7)}` : '';

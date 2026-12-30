@@ -1,0 +1,108 @@
+/* Theme có hình: màu, dáng bo tròn và chuyển động cho khung cảnh trong scenes.js. Nạp sau fx.css.
+   Màu dải cảnh đáy trang được chọn để chữ --muted đè lên vẫn đạt tương phản 4.5:1. */
+
+/* --sky: nền khối đầu trang và thẻ xem trước. --page: nền cả trang. */
+[data-theme="cloud"] { --sky: linear-gradient(120deg, #86bccd, #c9d2e2 60%, #f4ccd6); --page: linear-gradient(180deg, #a5d0dc, #e6dbe8 45%, #fbe3df); }
+[data-theme="whale"] { --bg: #f4fcfd; --surface: #e0f4f9; --border: #b8e0ea; --text: #12303f; --muted: #2f5566; --accent: #0a6784; --accent-fill: #6fcbe0; --fill-2: #8fdcc8; --accent-2: #e8845a; --on-accent: #08252f; --chrome: #c4ecf3; --sky: linear-gradient(120deg, #bfeaf3, #e9f9fb); --page: linear-gradient(180deg, #cdeff5, #eefafc 55%, #f6fdfe); }
+[data-theme="frog"] { --bg: #f8fcee; --surface: #eef6d9; --border: #cfe2a8; --text: #1f3010; --muted: #3d5226; --accent: #35701f; --accent-fill: #a3d670; --fill-2: #e6d860; --accent-2: #e8695c; --on-accent: #122405; --chrome: #e2f2c0; --sky: linear-gradient(120deg, #dcefb4, #f8fbe2); --page: linear-gradient(180deg, #e6f4c8, #f8fcee 55%, #fbfdf2); }
+[data-theme="balloon"] { --bg: #fff8ef; --surface: #ffedd6; --border: #f3d3ad; --text: #43281a; --muted: #6e4632; --accent: #9c3d18; --accent-fill: #ffc06a; --fill-2: #ffa08c; --accent-2: #5b8def; --on-accent: #3a1c08; --chrome: #ffdfb8; --sky: linear-gradient(120deg, #ffd9ae, #ffeecf 60%, #ffdcd4); --page: linear-gradient(180deg, #ffe4c2, #fff3e6 50%, #fff8ef); }
+[data-theme="space"] { --bg: #151233; --surface: #201c4e; --border: #3d3784; --text: #f1efff; --muted: #c2beee; --accent: #c4b0ff; --accent-fill: #b7a2fb; --fill-2: #7fd8f0; --accent-2: #5eead4; --on-accent: #160f3a; --chrome: #0f0c2b; --sky: linear-gradient(120deg, #1b1748, #2c2670); --page: linear-gradient(180deg, #0f0c2b, #1d1947 60%, #2a2466); }
+[data-theme="mooncat"] { --bg: #1c1838; --surface: #2b2452; --border: #453c7c; --text: #f3f0ff; --muted: #c6c0ec; --accent: #ffdd85; --accent-fill: #ffd266; --fill-2: #ffb88a; --accent-2: #c3bce8; --on-accent: #2b1e00; --chrome: #16122f; --sky: linear-gradient(120deg, #2b2452, #3a2f6e); --page: linear-gradient(180deg, #16122f, #241e4a 60%, #2f2660); }
+[data-theme="whale"], [data-theme="frog"], [data-theme="balloon"] { --ok: #14532d; --warn: #7c3305; --miss: #862c0e; --none: #4b5563; --shadow: 0 6px 18px rgb(40 90 90 / 15%); }
+[data-theme="space"], [data-theme="mooncat"] { color-scheme: dark; --ok: #4ade80; --warn: #fbbf24; --miss: #fb923c; --none: #9ca3af; --aurora: .14; }
+
+/* Dáng chung */
+[data-scene="1"] body { background: var(--page) fixed; }
+[data-scene="1"] .app-header { border-color: transparent; background: color-mix(in srgb, var(--chrome) 86%, transparent); }
+[data-scene="1"] .button, [data-scene="1"] .filter-chip { border-radius: 999px; box-shadow: var(--shadow); }
+[data-scene="1"] #requirements .button, [data-scene="1"] #overview .button { border-radius: 18px; }
+[data-scene="1"] :is(.disclosure, .form-section, .question-section, .table-scroll, .file-row, .record, #detail) { border-radius: 22px; }
+[data-scene="1"] :is(input, textarea, select) { border-radius: 14px; }
+[data-scene="1"] .hero { background: var(--sky); }
+[data-scene="1"] .hero::after { display: none; }
+[data-scene="1"] .hero :is(.hero-eyebrow, p) { color: var(--text); }
+[data-scene="1"] #overview .button:hover { translate: 0 -3px; rotate: -1deg; }
+
+/* Nhân vật và dải cảnh */
+.hero-art { z-index: 1; flex: 0 1 250px; min-width: 150px; margin: -10px 0; cursor: pointer; }
+.hero-art svg { display: block; width: 100%; height: auto; overflow: visible; }
+.hero-art:empty, #scenery:empty { display: none; }
+.hero-art.boing { animation: sc-boing .6s var(--ease); }
+@keyframes sc-boing { 30% { scale: 1.12 .9; } 55% { scale: .94 1.08; } 80% { scale: 1.03 .98; } }
+#scenery { position: fixed; z-index: -1; right: 0; bottom: 0; left: 0; height: clamp(90px, 19vh, 190px); pointer-events: none; animation: sc-arrive .9s var(--ease); }
+#scenery svg { display: block; width: 100%; height: 100%; }
+@keyframes sc-arrive { from { translate: 0 100%; } }
+
+:is(.hero-art, #scenery, .theme-art) :is(.bob, .bob-fast, .blink, .spin, .twinkle, .wag, .spout, .rock, .sway, .hop, .breathe, .flap, .flame, .lv) { transform-box: fill-box; transform-origin: center; }
+:is(.hero-art, #scenery, .theme-art) .bob { animation: sc-bob 3.6s ease-in-out infinite alternate; }
+:is(.hero-art, #scenery, .theme-art) .bob-fast { animation: sc-bob 2.2s ease-in-out infinite alternate; }
+:is(.hero-art, .theme-art) .blink { animation: sc-blink 4.6s infinite; }
+:is(.hero-art, #scenery, .theme-art) .spin { animation: sc-spin 18s linear infinite; }
+:is(.hero-art, .theme-art) .twinkle { animation: sc-twinkle 1.8s ease-in-out infinite alternate; }
+:is(.hero-art, .theme-art) .shoot { opacity: 0; animation: sc-shoot 6s linear infinite; }
+:is(.hero-art, .theme-art) .swim { animation: sc-swim 2.8s ease-in-out infinite alternate; }
+:is(.hero-art, .theme-art) .wag { transform-origin: 0% 70%; animation: sc-wag 1.4s ease-in-out infinite alternate; }
+:is(.hero-art, .theme-art) .spout { transform-origin: 50% 100%; animation: sc-spout 4s ease-out infinite; }
+:is(.hero-art, #scenery, .theme-art) .rock { transform-origin: 50% 100%; animation: sc-wag 2.6s ease-in-out infinite alternate; }
+:is(.hero-art, #scenery, .theme-art) .sway { transform-origin: 50% 100%; animation: sc-wag 2.4s ease-in-out infinite alternate; }
+:is(.hero-art, .theme-art) .hop { transform-origin: 50% 100%; animation: sc-hop 5s ease-in-out infinite; }
+:is(.hero-art, .theme-art) .breathe { transform-origin: 50% 100%; animation: sc-breathe 2.2s ease-in-out infinite alternate; }
+:is(.hero-art, .theme-art) .flutter { animation: sc-flutter 7s ease-in-out infinite alternate; }
+:is(.hero-art, .theme-art) .flap { animation: sc-flap .28s ease-in-out infinite alternate; }
+:is(.hero-art, .theme-art) .flame { transform-origin: 50% 0%; animation: sc-flame .18s ease-in-out infinite alternate; }
+:is(.hero-art, .theme-art) .drift-small { animation: sc-drift 6s ease-in-out infinite alternate; }
+:is(.hero-art, .theme-art) .snore { opacity: 0; animation: sc-snore 3.9s ease-in-out infinite; }
+:is(.hero-art, .theme-art) .slide-art { animation: sc-slide 6s linear infinite; }
+#scenery .slide { animation: sc-slide 14s linear infinite; }
+#scenery .slide-slow { animation: sc-slide 30s linear infinite; }
+#scenery .slide-back { animation: sc-slide 10s linear infinite reverse; }
+#scenery .cross { animation: sc-cross 32s linear infinite; }
+#scenery .glow { animation: sc-glow 3s ease-in-out infinite alternate; }
+
+@keyframes sc-bob { to { translate: 0 -7px; } }
+@keyframes sc-blink { 0%, 92%, 100% { scale: 1; } 95% { scale: 1 .08; } }
+@keyframes sc-spin { to { rotate: 1turn; } }
+@keyframes sc-twinkle { from { opacity: .35; scale: .55; } to { opacity: 1; scale: 1.1; } }
+@keyframes sc-shoot { 0%, 70% { opacity: 0; translate: 0 0; } 76% { opacity: 1; } 92%, 100% { opacity: 0; translate: -170px 85px; } }
+@keyframes sc-swim { to { translate: 16px -5px; } }
+@keyframes sc-wag { from { rotate: -9deg; } to { rotate: 9deg; } }
+@keyframes sc-spout { 0% { opacity: 0; scale: .5 .2; } 25%, 60% { opacity: 1; scale: 1; } 85%, 100% { opacity: 0; scale: 1.15 1; } }
+@keyframes sc-hop { 0%, 80%, 100% { translate: 0 0; scale: 1; } 84% { scale: 1.08 .9; } 90% { translate: 0 -16px; scale: .95 1.07; } 96% { translate: 0 0; scale: 1.06 .93; } }
+@keyframes sc-breathe { to { scale: 1.04 1.07; } }
+@keyframes sc-flutter { 33% { translate: 34px -18px; } 66% { translate: 68px 4px; } to { translate: 26px 14px; } }
+@keyframes sc-flap { to { scale: .35 1; } }
+@keyframes sc-flame { to { scale: .85 1.4; } }
+@keyframes sc-drift { to { translate: 20px -4px; } }
+@keyframes sc-snore { 0% { opacity: 0; translate: 8px 10px; } 40% { opacity: 1; } 100% { opacity: 0; translate: -6px -10px; } }
+@keyframes sc-slide { to { translate: -240px 0; } }
+@keyframes sc-cross { to { translate: 1380px 0; } }
+@keyframes sc-glow { to { opacity: .3; } }
+
+/* Phản ứng theo dự án */
+.hero-art .lv { opacity: 0; scale: 0; transition: opacity .4s, scale .6s cubic-bezier(.34, 1.56, .64, 1); }
+.hero-art .lv.on { opacity: 1; scale: 1; }
+.hero-art .worry, .theme-art .worry, .hero-art[data-worry="1"] .calm { display: none; }
+.hero-art[data-worry="1"] .worry { display: inline; }
+.hero-art .lift { translate: 0 calc(var(--ratio, 0) * -32px); transition: translate 1.2s var(--ease); }
+.hero-art .look { translate: calc(var(--lx, 0) * 3.5px) calc(var(--ly, 0) * 3.5px); transition: translate .18s ease-out; }
+
+/* Thẻ xem trước trong bảng Giao diện: chỉ chuyển động khi đang rê vào. */
+.theme-preview.theme-art { display: block; height: 72px; padding: 0; overflow: hidden; background: var(--sky); }
+.theme-art svg { display: block; width: 100%; height: 100%; }
+.theme-card:not(:hover, :focus-visible) .theme-art * { animation-play-state: paused; }
+
+/* Hạt */
+[data-scene="1"] .particle-bubble { border: 1.5px solid rgb(255 255 255 / 90%); background: radial-gradient(circle at 30% 28%, #fff 0 8%, transparent 10%), radial-gradient(circle, rgb(255 255 255 / 10%) 45%, rgb(150 130 230 / 32%) 70%, rgb(245 130 170 / 38%)); box-shadow: inset -4px -5px 9px rgb(90 185 215 / 40%); opacity: .8; }
+.particle-drift { top: 100%; animation-name: sc-rise; animation-timing-function: linear; animation-direction: normal; }
+@keyframes sc-rise { 0% { translate: 0 0; } 50% { translate: 26px -55vh; } 100% { translate: 0 calc(-100vh - 90px); } }
+.particle.pop { animation: sc-pop .28s ease-out forwards; animation-duration: .28s !important; animation-delay: 0s !important; }
+@keyframes sc-pop { to { scale: 1.9; opacity: 0; } }
+.particle-balloon { height: calc(var(--size) * 1.2); border-radius: 50%; background: radial-gradient(circle at 32% 26%, rgb(255 255 255 / 85%) 0 9%, transparent 11%), var(--tint, #e8695c); opacity: .48; }
+.particle-balloon::after { content: ""; position: absolute; top: 100%; left: 50%; width: 1px; height: 18px; background: #8a5a44; }
+.particle-balloon:nth-child(3n + 1) { --tint: #5b8def; }
+.particle-balloon:nth-child(3n + 2) { --tint: #f2c14e; }
+
+@media (max-width: 720px) {
+  #scenery { bottom: calc(60px + env(safe-area-inset-bottom)); height: 84px; }
+  .hero-art { flex-basis: 140px; min-width: 120px; }
+}

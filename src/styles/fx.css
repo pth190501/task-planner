@@ -77,12 +77,6 @@ input:not([type="file"]):not([type="checkbox"]):focus, textarea:focus, select:fo
 .hero-ring { z-index: 1; display: grid; flex: none; place-content: center; justify-items: center; width: 118px; height: 118px; border-radius: 50%; background: radial-gradient(closest-side, var(--bg) 80%, transparent 82%), conic-gradient(var(--accent) calc(var(--p) * 1turn), var(--border) 0); text-align: center; transition: --p .8s var(--ease); }
 .hero-ring b { font-size: 1.6rem; line-height: 1.1; }
 .hero-ring span { max-width: 80px; color: var(--muted); font-size: .68rem; line-height: 1.2; }
-.hero-cloud { display: none; }
-[data-theme="cloud"] .hero { background: linear-gradient(120deg, #86bccd, #c9d2e2 60%, #f4ccd6); }
-[data-theme="cloud"] .hero-cloud { display: block; z-index: 1; width: 170px; height: auto; animation: bob 4s ease-in-out infinite alternate; }
-[data-theme="cloud"] .hero-eyebrow, [data-theme="cloud"] .hero p { color: var(--text); }
-@keyframes bob { to { translate: 0 -10px; } }
-
 /* Ô tổng quan */
 #overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); align-items: stretch; }
 #overview .button { display: grid; justify-items: start; place-content: start; gap: 0; min-width: 0; padding: 14px 16px; border-radius: var(--radius); background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--muted); text-align: left; white-space: normal; }
